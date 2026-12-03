@@ -85,9 +85,12 @@ class ClaudeLanguageModel(LanguageModel):
         response = self._create()
         try:
             return self._step_of(response)
-        except (AttributeError, TypeError) as error:
-            # The SDK builds a reply from any JSON object without checking it,
-            # so reading a part that is not of its declared type fails here.
+        except ApplicationError:
+            raise
+        except Exception as error:
+            # The SDK builds a reply from any JSON object without checking it, so
+            # a part can be anything: whatever fails while the reply is read
+            # means the reply was not a message.
             raise ApplicationError(_NOT_A_MESSAGE) from error
 
     def _step_of(self, response: Message) -> ModelStep:

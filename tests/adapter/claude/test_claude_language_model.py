@@ -758,6 +758,81 @@ def test_a_tool_request_holding_an_item_that_is_not_a_block_is_an_application_er
     assert len(api.requests) == 1
 
 
+def nested(levels: int) -> JsonValue:
+    value: JsonValue = 1
+    for _ in range(levels):
+        value = [value]
+    return value
+
+
+def labelled_json(body: Mapping[str, JsonValue]) -> httpx2.Response:
+    """A 200 whose body is written without the encoder's own depth limit."""
+    text = json.dumps(body, check_circular=False)
+    return httpx2.Response(200, text=text, headers=JSON_CONTENT_TYPE)
+
+
+def deep_json(levels: int) -> str:
+    return "[" * levels + "1" + "]" * levels
+
+
+def tool_request_with_deep_input(levels: int) -> httpx2.Response:
+    # Assembled: a tool request that decodes, whose input is too deep to convert.
+    body = json.dumps(
+        message_body([{**SEARCH_BLOCK, "input": {"q": "DEEP"}}], "tool_use")
+    )
+    text = body.replace('"DEEP"', deep_json(levels))
+    return httpx2.Response(200, text=text, headers=JSON_CONTENT_TYPE)
+
+
+@pytest.mark.parametrize("levels", [1_500, 5_000])
+def test_a_tool_input_nested_too_deeply_to_read_is_an_application_error(
+    levels: int,
+) -> None:
+    api = StubbedApi(tool_request_with_deep_input(levels))
+
+    with pytest.raises(ApplicationError) as raised:
+        claude(api).start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    assert str(raised.value).strip()
+    assert len(api.requests) == 1
+
+
+def test_a_tool_input_nested_too_deeply_after_a_tool_step_is_too() -> None:
+    api = StubbedApi(tool_request(SEARCH_BLOCK), tool_request_with_deep_input(1_500))
+    model = claude(api)
+    model.start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    with pytest.raises(ApplicationError):
+        model.send_tool_results([result("12 invoices")])
+
+
+@pytest.mark.parametrize("field", ["stop_reason", "explanation"])
+@pytest.mark.parametrize("levels", [400, 700, 900, 950, 980])
+def test_a_deeply_nested_value_where_text_is_expected_is_an_application_error(
+    field: str, levels: int
+) -> None:
+    # Assembled: values that decode and may be too deep to print into a message.
+    body = json.dumps(
+        {
+            **DOCUMENTED_REFUSAL,
+            "stop_reason": "STOP",
+            "stop_details": {
+                "type": "refusal",
+                "category": "cyber",
+                "explanation": "WHY",
+            },
+        }
+    )
+    marker = '"STOP"' if field == "stop_reason" else '"WHY"'
+    text = body.replace(marker, deep_json(levels))
+    if field == "explanation":
+        text = text.replace('"STOP"', '"refusal"')
+    api = StubbedApi(httpx2.Response(200, text=text, headers=JSON_CONTENT_TYPE))
+
+    with pytest.raises(ApplicationError):
+        claude(api).start(INSTRUCTIONS, QUESTION, TOOLS)
+
+
 @pytest.mark.parametrize("bad_input", ["a string", [1, 2], 5, None])
 def test_a_tool_request_whose_input_is_not_an_object_is_an_application_error(
     bad_input: JsonValue,
