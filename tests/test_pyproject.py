@@ -109,12 +109,29 @@ def test_adapters_are_independent_of_each_other(
     assert "cloudnova.adapter.cli" in strings(independent[0]["modules"])
 
 
-def test_the_composition_root_is_not_named_in_any_contract(
+COMPOSITION_ROOT = [
+    "cloudnova.__main__",
+    "cloudnova.settings",
+    "cloudnova.wiring",
+]
+
+
+def test_the_composition_root_is_named_only_in_the_layers_may_not_import_it_contract(
     contracts: list[dict[str, object]],
 ) -> None:
-    text = repr(contracts)
-    for exempt in ("__main__", "cloudnova.settings", "cloudnova.wiring"):
-        assert exempt not in text
+    naming = [
+        item
+        for item in contracts
+        if any(module in repr(item) for module in COMPOSITION_ROOT)
+    ]
+    assert len(naming) == 1
+    assert naming[0].get("type") == "forbidden"
+    assert sorted(strings(naming[0]["source_modules"])) == [
+        "cloudnova.adapter",
+        "cloudnova.application",
+        "cloudnova.domain",
+    ]
+    assert sorted(strings(naming[0]["forbidden_modules"])) == COMPOSITION_ROOT
 
 
 def forbidden_pairs(contracts: list[dict[str, object]]) -> set[tuple[str, str]]:
