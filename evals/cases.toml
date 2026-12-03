@@ -3,9 +3,8 @@
 # the output of evals/derive_expected.py (derived 2026-12-03 from the raw
 # export; its docstring lists the assumptions).
 #
-# No case is labelled pass or fail in advance. A case with no
-# [case.expected_failure] table has not been measured and is expected to pass.
-# After a measured run, a failing case gets
+# A case with no [case.expected_failure] table is expected to pass. After a
+# measured run, a failing case gets
 #   [case.expected_failure]
 #   full = "the reason found"        # and/or: tools = "..."
 #
@@ -157,6 +156,14 @@ full = [
     { kind = "money", value = "134617.47" },
     { kind = "money", value = "104863.77" },
 ]
+
+[case.expected_failure]
+full = """The four regional totals are right. The model divided each by the number \
+of accounts whose current region it is (49, 48, 47, 56 for NA, APAC, EMEA, \
+LATAM). The expected value divides by the number of accounts invoiced in the \
+region (200, 200, 199, 199 for NA, EMEA, APAC, LATAM), as the spec's \
+Evaluation table derives it. The question does not say which, and no tool can \
+aggregate grouped results again, so the model has to choose both steps itself."""
 
 [[case.request]]
 tool = "sum"
