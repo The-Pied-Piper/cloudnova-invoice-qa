@@ -201,6 +201,7 @@ tests/  evals/  scripts/  docs/
 ## Run and configuration
 - **Setup.** Copy `.env.example` to `.env` and add a Claude key; `docker compose up -d db`; `docker compose run --rm app ingest`.
 - **Single command.** `docker compose run --rm app ask "<question>"`. Inside the container this is `python -m cloudnova ask "<question>"`.
+- **CI.** One GitHub Actions workflow runs `./dev.sh check` on every pull request to `main` and on every push to `main`. Its job must report under the exact name `check (py3.14)`. The `main` ruleset requires a passing check with that name, so a job named anything else means no pull request can merge, the one that adds the workflow included. Later CI steps, such as tools-mode `eval`, are added to the same job so the name does not change.
 - **Services.**
   - `db`: Postgres with the pgvector extension, with a health check the app waits on. Image name and tag: to be confirmed from the pgvector README's Docker section when ticket 1 starts.
   - `app`: this project's image, built from the repo's Dockerfile with the embedding model included. The repo's `data/` folder is mounted read-only into the container, so the export is read from the checkout and is not copied into the image.
@@ -297,7 +298,7 @@ One row per ticket. Each ticket is one PR, small enough for one coordinator run.
 
 | # | Slice | Ports / adapters touched | Depends on | Ticket |
 |---|---|---|---|---|
-| 1 | Project skeleton: `uv` project, package layout, import-linter contracts, all four checks passing, CI, Dockerfile, compose with the database, `.env.example`, settings and composition root | Composition root | none | to be filed |
+| 1 | Project skeleton: `uv` project, package layout, import-linter contracts, all four checks passing, CI workflow whose job reports as `check (py3.14)`, Dockerfile, compose with the database, `.env.example`, settings and composition root | Composition root | none | to be filed |
 | 2 | Cleaning: invoice types, the data contract, duplicates, reference data, USD amount, recognised amount, MRR | none (domain) | 1 | to be filed |
 | 3 | Ingest: source, embedder and store ports; ingest use case; CSV, `fastembed` and Postgres adapters; `ingest` command | Invoice source, Embedder, Invoice store, CLI | 2 | to be filed |
 | 4 | Ask: tool interface, tool loop, tool injection, search tool, model port; Claude adapter; `ask` command with citations | Language model, CLI | 3 | to be filed |

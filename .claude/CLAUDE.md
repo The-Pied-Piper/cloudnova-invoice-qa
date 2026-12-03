@@ -36,6 +36,8 @@ Standing rules:
 - Every ticket in this project is self-merge. The review track in `process.md` does not apply here: no PR waits for the owner's sign-off.
 - With no review track to catch them, every open question is answered on the ticket before work starts. No ticket starts with a question still open.
 - A question that comes up mid-ticket, for the test writer or the implementer, is not guessed: finish the part of the ticket's scope that does not depend on it, and file the remainder as a follow-up ticket that carries the question.
+- `main` is protected by a ruleset that nobody can bypass: changes arrive only by pull request, merged by squash or rebase, with linear history, every review conversation resolved, and the branch up to date with `main`. It requires a passing check named exactly `check (py3.14)`. The branch is deleted automatically on merge.
+- PR bodies follow `.github/pull_request_template.md`. The Track line reads `self-merge`.
 - The coordinator never merges a PR. A separate agent that did not build it merges it, using the `merge-pr` skill.
 - Each required reviewer posts its own PR comment ending `cleared <full 40-char head>`. Never edit a reviewer's comment.
 - Before handoff to the merging agent: branch up to date with main, full checks passing, CI green on that exact head.
