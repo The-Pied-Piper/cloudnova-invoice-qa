@@ -636,6 +636,77 @@ def test_a_200_non_message_after_a_tool_step_is_an_application_error() -> None:
         model.send_tool_results([result("12 invoices")])
 
 
+JSON_CONTENT_TYPE = {"content-type": "application/json"}
+
+# Assembled: a 200 whose body is labelled JSON and is not JSON.
+LABELLED_JSON_BUT_NOT_JSON = [
+    httpx2.Response(200, text="", headers=JSON_CONTENT_TYPE),
+    httpx2.Response(200, text='{"id":"m","ty', headers=JSON_CONTENT_TYPE),
+    httpx2.Response(200, text="<html>Login</html>", headers=JSON_CONTENT_TYPE),
+    httpx2.Response(
+        200, text="oops", headers={"content-type": "application/json; charset=utf-8"}
+    ),
+]
+
+
+@pytest.mark.parametrize("response", LABELLED_JSON_BUT_NOT_JSON)
+def test_a_200_reply_labelled_json_that_is_not_json_is_an_application_error(
+    response: httpx2.Response,
+) -> None:
+    api = StubbedApi(response)
+
+    with pytest.raises(ApplicationError) as raised:
+        claude(api).start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    assert str(raised.value).strip()
+    assert KEY not in str(raised.value)
+
+
+def without_content() -> dict[str, JsonValue]:
+    body = message_body([], "end_turn")
+    del body["content"]
+    return body
+
+
+# Assembled: JSON objects shaped like a message whose parts are not what the
+# reference documents. The SDK builds a message from them without checking.
+MESSAGES_WITH_UNUSABLE_PARTS: list[tuple[dict[str, JsonValue], str]] = [
+    (without_content(), "content is missing"),
+    ({**message_body([], "end_turn"), "content": None}, "content is null"),
+    ({**message_body([], "end_turn"), "content": "text"}, "content is a string"),
+    (message_body([{"type": "text", "text": None}], "end_turn"), "text is null"),
+    (message_body([{"type": "text", "text": 5}], "end_turn"), "text is a number"),
+    (message_body([{**SEARCH_BLOCK, "name": None}], "tool_use"), "name is null"),
+    (message_body([{**SEARCH_BLOCK, "id": None}], "tool_use"), "ID is null"),
+]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [body for body, _ in MESSAGES_WITH_UNUSABLE_PARTS],
+    ids=[label for _, label in MESSAGES_WITH_UNUSABLE_PARTS],
+)
+def test_a_200_message_with_unusable_parts_is_an_application_error(
+    body: dict[str, JsonValue],
+) -> None:
+    api = StubbedApi(ok(body))
+
+    with pytest.raises(ApplicationError) as raised:
+        claude(api).start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    assert str(raised.value).strip()
+    assert KEY not in str(raised.value)
+
+
+def test_a_200_reply_labelled_json_that_is_not_json_after_a_tool_step_is_too() -> None:
+    api = StubbedApi(tool_request(SEARCH_BLOCK), LABELLED_JSON_BUT_NOT_JSON[1])
+    model = claude(api)
+    model.start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    with pytest.raises(ApplicationError):
+        model.send_tool_results([result("12 invoices")])
+
+
 @pytest.mark.parametrize("bad_input", ["a string", [1, 2], 5, None])
 def test_a_tool_request_whose_input_is_not_an_object_is_an_application_error(
     bad_input: JsonValue,
