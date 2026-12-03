@@ -1,0 +1,199 @@
+# The eval cases. The questions are those of the briefing (docs/context.md) and
+# the spec's "Evaluation" table. Every expected value is a literal copied from
+# the output of evals/derive_expected.py (derived 2026-12-03 from the raw
+# export; its docstring lists the assumptions).
+#
+# No case is labelled pass or fail in advance. A case with no
+# [case.expected_failure] table has not been measured and is expected to pass.
+# After a measured run, a failing case gets
+#   [case.expected_failure]
+#   full = "the reason found"        # and/or: tools = "..."
+#
+# kind is one of: money (to the cent, separators and currency signs ignored),
+# percent (to one decimal place), count (a whole number), text (ignoring case).
+
+[[case]]
+number = 1
+title = "recognised revenue 2024"
+question = "What was our total recognized revenue in USD for paid invoices in 2024?"
+full = [{ kind = "money", value = "27793767.36" }]
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "recognised_usd", filters = { invoice_year = 2024 } }
+expect = [{ kind = "money", value = "27793767.36" }]
+
+[[case]]
+number = 2
+title = "highest average MRR per account"
+question = "Which region has the highest average MRR per account?"
+full = [
+    { kind = "text", value = "LATAM" },
+    { kind = "money", value = "6264.83" },
+]
+
+[[case.request]]
+tool = "average"
+arguments = { records = "accounts", field = "mrr_usd", group_by = "region", top_n = 1 }
+expect = [
+    { kind = "text", value = "LATAM" },
+    { kind = "money", value = "6264.83" },
+    { kind = "text", value = "4 groups" },
+]
+
+[[case]]
+number = 3
+title = "refunds"
+question = "How much have we given back in refunds?"
+full = [{ kind = "money", value = "-8200645.87" }]
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "amount_usd", filters = { status = ["refunded"] } }
+expect = [{ kind = "money", value = "-8200645.87" }]
+
+[[case]]
+number = 4
+title = "churned accounts"
+question = "What's the churn rate among Enterprise accounts vs Starter?"
+full = [
+    { kind = "percent", value = "20.8" },
+    { kind = "percent", value = "20.7" },
+]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "accounts", filters = { plan = "enterprise", churned = true } }
+expect = [{ kind = "count", value = "10" }]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "accounts", filters = { plan = "enterprise" } }
+expect = [{ kind = "count", value = "48" }]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "accounts", filters = { plan = "starter", churned = true } }
+expect = [{ kind = "count", value = "19" }]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "accounts", filters = { plan = "starter" } }
+expect = [{ kind = "count", value = "92" }]
+
+[[case]]
+number = 5
+title = "top 5 accounts by revenue"
+question = "List the top 5 accounts by revenue, and flag any with CSAT ≤ 2."
+
+[[case.ranking]]
+name = "Oscorp Industries"
+csat = "not low"
+
+[[case.ranking]]
+name = "Nakatomi Labs"
+csat = "not low"
+
+[[case.ranking]]
+name = "Acme Partners"
+csat = "no score"
+
+[[case.ranking]]
+name = "Prestige Partners"
+csat = "not low"
+
+[[case.ranking]]
+name = "Umbrella Group"
+csat = "not low"
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "recognised_usd", group_by = "account_name", top_n = 5 }
+ordered = true
+expect = [
+    { kind = "text", value = "Oscorp Industries" },
+    { kind = "money", value = "1906801.25" },
+    { kind = "text", value = "Nakatomi Labs" },
+    { kind = "money", value = "1633761.90" },
+    { kind = "text", value = "Acme Partners" },
+    { kind = "money", value = "1481443.15" },
+    { kind = "text", value = "Prestige Partners" },
+    { kind = "money", value = "1433559.00" },
+    { kind = "text", value = "Umbrella Group" },
+    { kind = "money", value = "1432698.87" },
+]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "accounts", filters = { low_csat = true, account_name = ["Oscorp Industries", "Nakatomi Labs", "Acme Partners", "Prestige Partners", "Umbrella Group"] } }
+expect = [{ kind = "count", value = "0" }]
+
+[[case]]
+number = 6
+title = "pending or failed"
+question = "How many invoices are stuck in pending/failed and what's the exposed $?"
+full = [
+    { kind = "count", value = "903" },
+    { kind = "money", value = "26611016.44" },
+]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "invoices", filters = { status = ["pending", "failed"] } }
+expect = [{ kind = "count", value = "903" }]
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "amount_usd", filters = { status = ["pending", "failed"] } }
+expect = [{ kind = "money", value = "26611016.44" }]
+
+[[case]]
+number = 7
+title = "recognised revenue and accounts per region"
+question = "What is the average recognised revenue per account in each region?"
+full = [
+    { kind = "money", value = "139761.44" },
+    { kind = "money", value = "125341.29" },
+    { kind = "money", value = "134617.47" },
+    { kind = "money", value = "104863.77" },
+]
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "recognised_usd", filters = { region = "NA" } }
+expect = [{ kind = "money", value = "27952287.74" }]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "invoices", filters = { region = "NA" }, group_by = "account_name" }
+expect = [{ kind = "text", value = "200 groups" }]
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "recognised_usd", filters = { region = "EMEA" } }
+expect = [{ kind = "money", value = "25068258.09" }]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "invoices", filters = { region = "EMEA" }, group_by = "account_name" }
+expect = [{ kind = "text", value = "200 groups" }]
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "recognised_usd", filters = { region = "APAC" } }
+expect = [{ kind = "money", value = "26788876.66" }]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "invoices", filters = { region = "APAC" }, group_by = "account_name" }
+expect = [{ kind = "text", value = "199 groups" }]
+
+[[case.request]]
+tool = "sum"
+arguments = { records = "invoices", field = "recognised_usd", filters = { region = "LATAM" } }
+expect = [{ kind = "money", value = "20867890.98" }]
+
+[[case.request]]
+tool = "count"
+arguments = { records = "invoices", filters = { region = "LATAM" }, group_by = "account_name" }
+expect = [{ kind = "text", value = "199 groups" }]

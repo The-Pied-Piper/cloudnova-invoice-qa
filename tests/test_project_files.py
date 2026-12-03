@@ -13,6 +13,7 @@ SETTING_NAMES = {
     "CLAUDE_MODEL",
     "DATABASE_URL",
     "INVOICE_CSV_PATH",
+    "EVAL_CASES_PATH",
     "SEARCH_TOP_K",
     "MAX_TOOL_ROUNDS",
 }
@@ -34,7 +35,7 @@ def parse_env_example(text: str) -> dict[str, str]:
     return values
 
 
-def test_env_example_lists_exactly_the_six_settings(repo_root: Path) -> None:
+def test_env_example_lists_exactly_the_seven_settings(repo_root: Path) -> None:
     assert set(parse_env_example(read(repo_root, ".env.example"))) == SETTING_NAMES
 
 
@@ -112,6 +113,7 @@ def test_dockerfile(repo_root: Path) -> None:
     assert "COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /bin/" in text
     assert "uv sync --locked" in text
     assert re.search(r"^USER\s+(?!root\b)\S+", text, re.M)
+    assert re.search(r"^COPY evals \./evals$", text, re.M)
     assert re.search(r'^ENTRYPOINT \["python", "-m", "cloudnova"\]$', text, re.M)
 
 
