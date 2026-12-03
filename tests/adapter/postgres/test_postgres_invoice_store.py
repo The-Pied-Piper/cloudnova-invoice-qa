@@ -284,7 +284,7 @@ def test_a_password_with_an_at_sign_is_not_shown_as_the_host(url: str) -> None:
         PostgresInvoiceStore(database_url=url, vector_size=SIZE)
 
     message = str(raised.value)
-    assert "127.0.0.1" in message
+    assert "cannot be shown" in message
     assert "cr3t" not in message
     assert "s3" not in message
 
@@ -312,15 +312,73 @@ def everything_an_error_would_print(error: BaseException) -> str:
         "postgresql://127.0.0.1:1/db?password=a@SeCrEt",
         "postgresql://u@127.0.0.1:1/db?password=SeCrEt@x",
         "postgresql://u:SeCrEt@127.0.0.1:1/db?application_name=SeCrEt@work",
+        "postgresql://u:a@SeCrEt#x@127.0.0.1:1/db",
+        "postgresql://u:a@SeCrEt:x@realhost.invalid/db",
+        "postgresql://u:a@SeCrEt.com:5432@/db",
+        "postgresql://u:a@SeCrEt.com/x@/db",
+        "postgresql://u:@SeCrEt#@@127.0.0.1:1",
     ],
 )
-def test_a_password_in_the_query_of_an_address_is_never_shown_as_the_host(
-    url: str,
-) -> None:
+def test_no_part_of_a_password_is_ever_shown_as_the_host(url: str) -> None:
+    with pytest.raises(ApplicationError) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    assert "SeCrEt" not in everything_an_error_would_print(raised.value)
+
+
+def test_an_address_with_one_at_sign_names_its_host() -> None:
+    # The address is held in a name so that the line that fails does not spell it.
+    url = "postgresql://u:SeCrEt@127.0.0.1:1/db"
+
     with pytest.raises(DatabaseUnreachable) as raised:
         PostgresInvoiceStore(database_url=url, vector_size=SIZE)
 
     assert "127.0.0.1" in str(raised.value)
+    assert "SeCrEt" not in everything_an_error_would_print(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("postgresql://u:pw@127.0.0.1:1/db", "127.0.0.1"),
+        ("postgresql://u:pw@[::1]:1/db", "::1"),
+        ("postgresql://127.0.0.1:1/db?password=a@SeCrEt", "127.0.0.1"),
+        ("postgresql://u@127.0.0.1:1/db?password=SeCrEt@x", "127.0.0.1"),
+    ],
+)
+def test_a_plain_address_names_its_host(url: str, host: str) -> None:
+    with pytest.raises(DatabaseUnreachable) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    assert f"at host {host}" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "host=127.0.0.1 port=1 password=SeCrEt",
+        "postgresql://u:pa,SeCrEt.com/x@127.0.0.1:1/db",
+        "postgresql://u:pw@127.0.0.1:1,127.0.0.2:1/db",
+    ],
+)
+def test_any_other_connection_string_names_no_host(url: str) -> None:
+    with pytest.raises(ApplicationError) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    assert "at host" not in str(raised.value)
+    assert "SeCrEt" not in everything_an_error_would_print(raised.value)
+
+
+def test_an_address_with_more_than_one_at_sign_names_no_host() -> None:
+    # A password may hold `@`, and then the driver reads part of it as the host.
+    url = "postgresql://u:a@SeCrEt.com@127.0.0.1:1/db"
+
+    with pytest.raises(DatabaseUnreachable) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    message = str(raised.value)
+    assert "cannot be shown" in message
+    assert "127.0.0.1" not in message
     assert "SeCrEt" not in everything_an_error_would_print(raised.value)
 
 

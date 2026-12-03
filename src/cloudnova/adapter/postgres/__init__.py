@@ -251,7 +251,19 @@ class PostgresInvoiceStore:
             ) from None
 
 
-_HOST_TEXT = re.compile(r"[A-Za-z0-9._:,/\[\]-]+")
+# An address whose every part can be told apart with certainty: the user name and
+# the password hold none of the characters that separate the parts of an address.
+_PLAIN_ADDRESS = re.compile(
+    r"""
+    postgres(?:ql)?://
+    (?: [A-Za-z0-9._~%-]+ (?: : [A-Za-z0-9._~%!$&'()*+;=-]* )? @ )?
+    (?P<host> \[ [0-9A-Fa-f:.]+ \] | [A-Za-z0-9._-]+ )?
+    (?: : [0-9]+ )?
+    (?: / [^?#@]* )?
+    (?: \? [^#]* )?
+    """,
+    re.VERBOSE,
+)
 
 
 def _unreachable(database_url: str) -> str:
@@ -264,29 +276,21 @@ def _unreachable(database_url: str) -> str:
 def _host(database_url: str) -> str | None:
     """The host to name in a message, or None when none is safe to show.
 
-    A password may hold `@`, `/` or `?`, so a candidate is shown only if it reads
-    as a host: letters, digits and the punctuation of names, addresses and paths.
-    The driver's own reading of the string comes first. For a URL the second
-    candidate is what follows the last `@` before the path and the query.
+    A password may hold any character, and one that holds a separator (`@`, `:`,
+    `/`, `?`, `#`, a comma) makes the driver read part of the password as the
+    host. So a host is named only for a plain address, in which the password
+    holds no separator and the host can be told apart with certainty, and only
+    when the driver reads the same host. Every other connection string names none.
     """
-    candidates: list[str] = []
+    plain = _PLAIN_ADDRESS.fullmatch(database_url)
+    if plain is None:
+        return None
+    host = (plain["host"] or "localhost").strip("[]")
     try:
         parsed = conninfo_to_dict(database_url).get("host")
-    except psycopg.Error:
-        parsed = None
-    else:
-        candidates.append(str(parsed) if parsed else "localhost")
-    if "://" in database_url:
-        authority = re.split(r"[/?#]", database_url.split("://", 1)[1], maxsplit=1)[0]
-        last = authority.rsplit("@", 1)[-1]
-        if last.startswith("["):
-            candidates.append(last[1:].split("]", 1)[0])
-        else:
-            candidates.append(last.split(":", 1)[0])
-    for candidate in candidates:
-        if _HOST_TEXT.fullmatch(candidate):
-            return candidate
-    return None
+    except psycopg.Error, ValueError:
+        return None
+    return host if (parsed or "localhost") == host else None
 
 
 def _has_invoices_table(conn: psycopg.Connection) -> bool:
