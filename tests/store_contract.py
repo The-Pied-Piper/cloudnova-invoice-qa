@@ -149,6 +149,32 @@ class InvoiceStoreContract:
         assert len(found.invoices) == 6
         assert found.matched == 6
 
+    def test_a_limit_of_zero_returns_nothing_and_still_counts_the_matches(
+        self,
+        store: InvoiceStore,
+        invoices: list[Invoice],
+        vectors: list[Vector],
+        query: Vector,
+    ) -> None:
+        store.replace_all(invoices, vectors, [])
+
+        found = store.nearest(query, 0)
+
+        assert found.invoices == ()
+        assert found.matched == 6
+
+    def test_a_limit_below_zero_is_refused(
+        self,
+        store: InvoiceStore,
+        invoices: list[Invoice],
+        vectors: list[Vector],
+        query: Vector,
+    ) -> None:
+        store.replace_all(invoices, vectors, [])
+
+        with pytest.raises(ValueError, match="limit"):
+            store.nearest(query, -1)
+
     def test_nearest_of_an_empty_store_matches_nothing(
         self, store: InvoiceStore, query: Vector
     ) -> None:

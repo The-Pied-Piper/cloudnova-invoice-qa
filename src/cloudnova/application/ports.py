@@ -81,6 +81,8 @@ class InvoiceStore(Protocol):
         """Return up to `limit` invoices nearest by cosine distance.
 
         With an account name, search only that account's invoices, ignoring case.
+        A limit of 0 returns no invoices and still reports how many matched; a
+        limit below 0 raises ValueError.
         """
         ...
 

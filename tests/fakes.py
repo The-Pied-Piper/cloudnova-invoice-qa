@@ -89,6 +89,8 @@ class InMemoryInvoiceStore(InvoiceStore):
     def nearest(
         self, vector: Vector, limit: int, account_name: str | None = None
     ) -> NearestInvoices:
+        if limit < 0:
+            raise ValueError("limit must be 0 or more")
         candidates = [
             (cosine_distance(vector, stored), invoice)
             for invoice, stored in zip(self._invoices, self._vectors, strict=True)
