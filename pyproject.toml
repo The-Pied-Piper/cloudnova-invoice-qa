@@ -82,3 +82,17 @@ forbidden_modules = [
     "pytest",
     "ruff",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The layers do not import the composition root"
+type = "forbidden"
+source_modules = [
+    "cloudnova.adapter",
+    "cloudnova.application",
+    "cloudnova.domain",
+]
+forbidden_modules = [
+    "cloudnova.__main__",
+    "cloudnova.settings",
+    "cloudnova.wiring",
+]
