@@ -5,7 +5,6 @@ from collections.abc import Sequence
 
 from cloudnova.adapter.cli import build_parser, format_progress, format_summary
 from cloudnova.adapter.csv_source import CsvInvoiceSource, InvoiceFileError
-from cloudnova.adapter.embedder import FastembedEmbedder
 from cloudnova.adapter.postgres import PostgresInvoiceStore
 from cloudnova.application.errors import (
     ApplicationError,
@@ -35,7 +34,7 @@ def run(
 
 def _ingest(settings: Settings, embedder: Embedder | None) -> int:
     try:
-        chosen = FastembedEmbedder() if embedder is None else embedder
+        chosen = _real_embedder() if embedder is None else embedder
         summary = ingest(
             CsvInvoiceSource(settings.invoice_csv_path),
             chosen,
@@ -58,3 +57,14 @@ def _ingest(settings: Settings, embedder: Embedder | None) -> int:
         return 1
     print(format_summary(summary))
     return 0
+
+
+def _real_embedder() -> Embedder:
+    """Build the real embedder.
+
+    Its library is imported here, when an embedder is needed, because loading it
+    takes time and can print hardware warnings that no other command should show.
+    """
+    from cloudnova.adapter.embedder import FastembedEmbedder
+
+    return FastembedEmbedder()

@@ -60,3 +60,28 @@ def test_an_invalid_setting_stops_start_up_with_exit_two(tmp_path: Path) -> None
     for shown in (result.stdout, result.stderr):
         assert SECRET_KEY not in shown
         assert SECRET_PASSWORD not in shown
+
+
+def test_starting_the_program_does_not_load_the_embedding_library(
+    tmp_path: Path,
+) -> None:
+    # The library is slow to load and prints hardware warnings on some machines,
+    # so only a command that embeds may load it.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, cloudnova.wiring; "
+            "heavy = ('fastembed', 'onnxruntime'); "
+            "print(sorted(m for m in heavy if m in sys.modules))",
+        ],
+        env=EMPTY_ENVIRONMENT,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert result.stdout.strip() == "[]"
