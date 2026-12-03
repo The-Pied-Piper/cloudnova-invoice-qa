@@ -42,6 +42,7 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "src/cloudnova/__main__.py" = ["TID251"]
+"src/cloudnova/application/errors.py" = ["N818"]
 
 [tool.mypy]
 strict = true
