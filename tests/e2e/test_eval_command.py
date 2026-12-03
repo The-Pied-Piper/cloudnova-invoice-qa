@@ -297,6 +297,35 @@ def test_a_missing_cases_file_stops_the_command_naming_the_setting(
     assert captured.out == ""
 
 
+MISTYPED_CASES = [
+    ("[[case.request]]", "[[case.requests]]"),
+    ("expect = ", "expected = "),
+    ("[[case]]", "[[cases]]"),
+]
+
+
+@pytest.mark.parametrize(("old", "new"), MISTYPED_CASES)
+def test_a_mistyped_cases_file_stops_the_command_and_passes_nothing(
+    raw_row: RowFactory,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    old: str,
+    new: str,
+) -> None:
+    assert old in CASES
+    code = run(
+        settings(cases_file(tmp_path, CASES.replace(old, new))),
+        ["eval"],
+        adapters(RecordingModel([]), twelve_invoices(raw_row)),
+    )
+
+    captured = capsys.readouterr()
+    assert code != 0
+    assert "EVAL_CASES_PATH" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+
+
 def test_the_default_mode_is_tools_and_mode_full_starts_the_model(
     raw_row: RowFactory, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

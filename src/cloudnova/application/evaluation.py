@@ -5,7 +5,7 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
 from cloudnova.application.ask import Answer, ConsultedTool, RoundLimitReached
@@ -109,12 +109,36 @@ class CaseResult:
 def parse_cases(document: Mapping[str, object]) -> list[EvalCase]:
     """Build the cases from the plain document of the cases file.
 
-    Raises ValueError, naming the field, for anything that is missing or unknown.
+    Raises ValueError, naming the field, for anything that is missing or unknown:
+    a mistyped key must stop the run, not leave a case with nothing to check.
     """
-    return [_case(entry) for entry in _tables(document.get("case"), "case")]
+    _only_known(document, _FILE_KEYS, "the file")
+    cases = [_case(entry) for entry in _tables(document.get("case"), "case")]
+    if not cases:
+        raise ValueError("the file holds no cases")
+    return cases
+
+
+_FILE_KEYS = frozenset({"case"})
+_CASE_KEYS = frozenset(
+    {"number", "title", "question", "request", "full", "ranking", "expected_failure"}
+)
+_REQUEST_KEYS = frozenset({"tool", "arguments", "expect", "ordered"})
+_VALUE_KEYS = frozenset({"kind", "value"})
+_RANKING_KEYS = frozenset({"name", "csat"})
+
+
+def _only_known(entry: Mapping[str, object], known: frozenset[str], what: str) -> None:
+    unknown = sorted(set(entry) - known)
+    if unknown:
+        raise ValueError(
+            f"{what} has the unknown key {unknown[0]!r}; "
+            f"the known keys are {', '.join(sorted(known))}"
+        )
 
 
 def _case(entry: Mapping[str, object]) -> EvalCase:
+    _only_known(entry, _CASE_KEYS, "a case")
     failures = _mapping(entry.get("expected_failure", {}), "expected_failure")
     return EvalCase(
         number=_integer(entry, "number"),
@@ -125,8 +149,7 @@ def _case(entry: Mapping[str, object]) -> EvalCase:
         ),
         full=_values(entry.get("full", [])),
         ranking=tuple(
-            RankedAccount(name=_string(item, "name"), csat=_csat(_string(item, "csat")))
-            for item in _tables(entry.get("ranking", []), "ranking")
+            _ranked(item) for item in _tables(entry.get("ranking", []), "ranking")
         ),
         expected_failures={
             _mode(name): _text(reason, "expected_failure")
@@ -135,20 +158,47 @@ def _case(entry: Mapping[str, object]) -> EvalCase:
     )
 
 
+def _ranked(entry: Mapping[str, object]) -> RankedAccount:
+    _only_known(entry, _RANKING_KEYS, "a ranking entry")
+    return RankedAccount(
+        name=_string(entry, "name"), csat=_csat(_string(entry, "csat"))
+    )
+
+
 def _request(entry: Mapping[str, object]) -> ToolRequest:
+    _only_known(entry, _REQUEST_KEYS, "a request")
+    expect = _values(entry.get("expect", []))
+    if not expect:
+        raise ValueError("a request must expect at least one value (expect)")
+    ordered = entry.get("ordered", False)
+    if not isinstance(ordered, bool):
+        raise ValueError("ordered must be true or false")
     return ToolRequest(
         tool=_string(entry, "tool"),
         arguments=_json_object(entry.get("arguments", {}), "arguments"),
-        expect=_values(entry.get("expect", [])),
-        ordered=entry.get("ordered", False) is True,
+        expect=expect,
+        ordered=ordered,
     )
 
 
 def _values(raw: object) -> tuple[ExpectedValue, ...]:
-    return tuple(
-        ExpectedValue(kind=_kind(_string(item, "kind")), value=_string(item, "value"))
-        for item in _tables(raw, "expected values")
-    )
+    return tuple(_value(item) for item in _tables(raw, "expected values"))
+
+
+def _value(entry: Mapping[str, object]) -> ExpectedValue:
+    _only_known(entry, _VALUE_KEYS, "an expected value")
+    kind = _kind(_string(entry, "kind"))
+    value = _string(entry, "value")
+    if kind is not ValueKind.TEXT and not _is_number(value):
+        raise ValueError(f"the expected {kind.value} value {value!r} is not a number")
+    return ExpectedValue(kind=kind, value=value)
+
+
+def _is_number(text: str) -> bool:
+    try:
+        return Decimal(text).is_finite()
+    except InvalidOperation:
+        return False
 
 
 def _kind(name: str) -> ValueKind:

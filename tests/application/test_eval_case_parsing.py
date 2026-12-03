@@ -135,3 +135,85 @@ def test_a_case_without_a_question_is_refused_naming_the_field() -> None:
 
     with pytest.raises(ValueError, match="question"):
         parse_cases(tomllib.loads(bad))
+
+
+# What a mistyped file must not do: turn a case green with nothing checked.
+
+UNKNOWN_KEYS = [
+    ("[[case.request]]", "[[case.requests]]", "requests"),
+    ('expect = [{ kind = "money"', 'expected = [{ kind = "money"', "expected"),
+    ('value = "3" }', 'valu = "3" }', "valu"),
+    ('csat = "no score"', 'csat = "no score"\nscore = 3', "score"),
+    ('full = "the model adds up by hand"', 'full = "x"\n\n[note]\na = 1', "note"),
+    ("[[case]]\nnumber = 2", "[[cases]]\nnumber = 2", "cases"),
+    ('tool = "count"', 'tool = "count"\ntools = "count"', "tools"),
+]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "key"), UNKNOWN_KEYS, ids=[key for _, _, key in UNKNOWN_KEYS]
+)
+def test_a_key_that_is_not_known_is_refused_naming_it(
+    old: str, new: str, key: str
+) -> None:
+    assert DOCUMENT.count(old) >= 1
+    bad = DOCUMENT.replace(old, new)
+
+    with pytest.raises(ValueError, match=rf"\b{key}\b"):
+        parse_cases(tomllib.loads(bad))
+
+
+def test_a_request_with_no_expected_value_is_refused() -> None:
+    bad = DOCUMENT.replace('expect = [{ kind = "money", value = "10.50" }]\n', "")
+    emptied = DOCUMENT.replace(
+        'expect = [{ kind = "money", value = "10.50" }]', "expect = []"
+    )
+
+    for document in (bad, emptied):
+        with pytest.raises(ValueError, match="expect"):
+            parse_cases(tomllib.loads(document))
+
+
+@pytest.mark.parametrize("document", ["", "case = []", 'title = "no cases"'])
+def test_a_file_with_no_cases_is_refused(document: str) -> None:
+    with pytest.raises(ValueError):
+        parse_cases(tomllib.loads(document))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "shown"),
+    [
+        (
+            'kind = "money", value = "10.50" }]\n\n',
+            'kind = "money", value = "abc" }]\n\n',
+            "abc",
+        ),
+        ('kind = "count", value = "3"', 'kind = "count", value = "three"', "three"),
+        ('kind = "percent", value = "20.8"', 'kind = "percent", value = ""', "percent"),
+        ('kind = "count", value = "3"', 'kind = "count", value = "NaN"', "NaN"),
+        (
+            'kind = "count", value = "3"',
+            'kind = "count", value = "Infinity"',
+            "Infinity",
+        ),
+    ],
+)
+def test_a_numeric_expected_value_that_is_not_a_number_is_refused(
+    old: str, new: str, shown: str
+) -> None:
+    assert DOCUMENT.count(old) == 1
+    bad = DOCUMENT.replace(old, new)
+
+    with pytest.raises(ValueError, match=shown):
+        parse_cases(tomllib.loads(bad))
+
+
+def test_ordered_must_be_true_or_false() -> None:
+    bad = DOCUMENT.replace("ordered = true", 'ordered = "yes"')
+
+    with pytest.raises(ValueError, match="ordered"):
+        parse_cases(tomllib.loads(bad))
+
+
+def test_a_text_expected_value_is_taken_as_written() -> None:
+    assert cases()[0].full[1] == ExpectedValue(ValueKind.TEXT, "LATAM")
