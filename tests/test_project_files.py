@@ -115,6 +115,40 @@ def test_dockerfile(repo_root: Path) -> None:
     assert re.search(r'^ENTRYPOINT \["python", "-m", "cloudnova"\]$', text, re.M)
 
 
+def test_dockerfile_downloads_the_model_into_a_fixed_folder_and_then_goes_offline(
+    repo_root: Path,
+) -> None:
+    text = read(repo_root, "Dockerfile")
+    cache = re.search(r"FASTEMBED_CACHE_PATH[= ]\s*(/\S+)", text)
+    assert cache is not None, "FASTEMBED_CACHE_PATH is not set to a folder"
+    assert not cache.group(1).startswith("/tmp")
+    download = text.find("BAAI/bge-small-en-v1.5")
+    assert download != -1, "the build does not download the model"
+    offline = text.find("HF_HUB_OFFLINE=1")
+    assert offline > download, "HF_HUB_OFFLINE=1 is not set after the download"
+    assert text.find("FASTEMBED_CACHE_PATH") < download
+
+
+def test_dockerfile_does_not_copy_the_data_folder(repo_root: Path) -> None:
+    assert not re.search(
+        r"^COPY\s+(\S+\s+)*\.?/?data\b", read(repo_root, "Dockerfile"), re.M
+    )
+
+
+def test_workflow_runs_a_pgvector_database_for_the_postgres_tests(
+    repo_root: Path,
+) -> None:
+    text = read(repo_root, WORKFLOW)
+    assert re.search(r"^\s*services:\s*$", text, re.M)
+    assert "image: pgvector/pgvector:0.8.7-pg19-trixie" in text
+    assert re.search(r"^\s*POSTGRES_DB:\s*cloudnova_test\s*$", text, re.M)
+    assert re.search(r"^\s*POSTGRES_USER:\s*cloudnova\s*$", text, re.M)
+    assert re.search(r"^\s*POSTGRES_PASSWORD:\s*cloudnova\s*$", text, re.M)
+    assert re.search(r"""-\s*["']?(127\.0\.0\.1:)?5432:5432["']?\s*$""", text, re.M)
+    assert "--health-cmd" in text
+    assert "pg_isready" in text
+
+
 def test_compose_database_service(repo_root: Path) -> None:
     text = read(repo_root, "compose.yaml")
     assert "image: pgvector/pgvector:0.8.7-pg19-trixie" in text

@@ -1,8 +1,54 @@
-"""The command-line adapter."""
+"""The command-line adapter: the argument parser and the words the commands print."""
 
 import argparse
+from collections import Counter
+
+from cloudnova.application.ingest import IngestSummary
+
+SHOWN_REJECTIONS = 10
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the argument parser; it has no commands yet."""
-    return argparse.ArgumentParser(prog="cloudnova")
+    """Build the argument parser."""
+    parser = argparse.ArgumentParser(prog="cloudnova")
+    commands = parser.add_subparsers(dest="command", metavar="command")
+    commands.add_parser(
+        "ingest", help="read the export and replace the stored invoices"
+    )
+    return parser
+
+
+def format_progress(done: int, total: int) -> str:
+    """The line shown while embedding."""
+    return f"Embedded {done:,} of {total:,}"
+
+
+def format_summary(summary: IngestSummary) -> str:
+    """The summary `ingest` prints, in the order of the spec."""
+    lines = [
+        f"Rows read:           {summary.rows_read:,}",
+        f"Duplicates removed:  {summary.duplicates_removed:,} "
+        f"({summary.exact_copies_dropped:,} exact copies, "
+        f"{summary.identical_after_cleaning_dropped:,} identical after cleaning)",
+        f"Conflicts resolved:  {len(summary.conflicts):,}",
+    ]
+    for conflict in sorted(summary.conflicts, key=lambda c: c.invoice_id):
+        lines.append(
+            f"  {conflict.invoice_id}  kept {conflict.kept_status}, "
+            f"dropped {conflict.dropped_status}"
+        )
+    lines.append(f"Rows rejected:       {len(summary.rejections):,}")
+    reasons = Counter(
+        (problem.field, problem.expected)
+        for rejection in summary.rejections
+        for problem in rejection.problems
+    )
+    for (field, expected), count in reasons.most_common():
+        lines.append(f"  {field}, expected {expected}: {count:,}")
+    for rejection in summary.rejections[:SHOWN_REJECTIONS]:
+        what = "; ".join(
+            f"{problem.field} {problem.value!r}" for problem in rejection.problems
+        )
+        lines.append(f"  Row {rejection.row_number}: {what}")
+    lines.append(f"Invoices stored:     {summary.invoices_stored:,}")
+    return "\n".join(lines)
