@@ -1,6 +1,7 @@
 """Eval cases are read from the plain document of the cases file into typed objects."""
 
 import tomllib
+from decimal import Decimal
 
 import pytest
 
@@ -189,7 +190,7 @@ def test_a_file_with_no_cases_is_refused(document: str) -> None:
             "abc",
         ),
         ('kind = "count", value = "3"', 'kind = "count", value = "three"', "three"),
-        ('kind = "percent", value = "20.8"', 'kind = "percent", value = ""', "percent"),
+        ('kind = "percent", value = "20.8"', 'kind = "percent", value = ""', "blank"),
         ('kind = "count", value = "3"', 'kind = "count", value = "NaN"', "NaN"),
         (
             'kind = "count", value = "3"',
@@ -217,3 +218,69 @@ def test_ordered_must_be_true_or_false() -> None:
 
 def test_a_text_expected_value_is_taken_as_written() -> None:
     assert cases()[0].full[1] == ExpectedValue(ValueKind.TEXT, "LATAM")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1e5",
+        "1e999999999999",
+        "1_000",
+        " 12 ",
+        "+3",
+        "0x10",
+        "1.",
+        ".5",
+        "١٢",
+        "1,000",
+        "--1",
+    ],
+)
+def test_a_numeric_expected_value_must_be_a_plain_decimal_number(value: str) -> None:
+    bad = DOCUMENT.replace(
+        'kind = "count", value = "3"', f'kind = "count", value = "{value}"'
+    )
+
+    with pytest.raises(ValueError, match="number"):
+        parse_cases(tomllib.loads(bad))
+
+
+@pytest.mark.parametrize("value", ["3", "-3", "0", "-0.50", "27793767.36", "9" * 60])
+def test_a_plain_decimal_number_is_accepted_and_can_be_compared(value: str) -> None:
+    good = DOCUMENT.replace(
+        'kind = "count", value = "3"', f'kind = "count", value = "{value}"'
+    )
+
+    parsed = parse_cases(tomllib.loads(good))[0].requests[1].expect[0]
+
+    assert parsed == ExpectedValue(ValueKind.COUNT, value)
+    assert abs(Decimal(parsed.value)) >= 0
+
+
+BLANKS = [
+    ('title = "a total"', 'title = ""', "title"),
+    ('question = "What is the total?"', 'question = "  "', "question"),
+    ('tool = "sum"', 'tool = ""', "tool"),
+    ('{ kind = "text", value = "LATAM" }', '{ kind = "text", value = "" }', "value"),
+    ('{ kind = "text", value = "LATAM" }', '{ kind = "text", value = " " }', "value"),
+    ('name = "Globex"', 'name = ""', "name"),
+    ('full = "the model adds up by hand"', 'full = ""', "expected_failure"),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "field"), BLANKS)
+def test_a_blank_text_is_refused_naming_the_field(
+    old: str, new: str, field: str
+) -> None:
+    assert DOCUMENT.count(old) == 1
+    bad = DOCUMENT.replace(old, new)
+
+    with pytest.raises(ValueError, match=field):
+        parse_cases(tomllib.loads(bad))
+
+
+def test_two_cases_with_the_same_number_are_refused_naming_it() -> None:
+    bad = DOCUMENT.replace("number = 2", "number = 1")
+
+    with pytest.raises(ValueError, match="1"):
+        parse_cases(tomllib.loads(bad))

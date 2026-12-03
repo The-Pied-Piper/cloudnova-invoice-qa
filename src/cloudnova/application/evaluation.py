@@ -5,7 +5,7 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from enum import StrEnum
 
 from cloudnova.application.ask import Answer, ConsultedTool, RoundLimitReached
@@ -15,6 +15,7 @@ from cloudnova.application.tool import JsonValue, Tool, ToolResult
 SHOWN_INVOICE_IDS = 10
 NOTE_INDENT = "    "
 NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
+PLAIN_NUMBER = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 
 type Clock = Callable[[], float]
 
@@ -116,6 +117,10 @@ def parse_cases(document: Mapping[str, object]) -> list[EvalCase]:
     cases = [_case(entry) for entry in _tables(document.get("case"), "case")]
     if not cases:
         raise ValueError("the file holds no cases")
+    numbers = [case.number for case in cases]
+    for number in numbers:
+        if numbers.count(number) > 1:
+            raise ValueError(f"two cases have the number {number}")
     return cases
 
 
@@ -189,16 +194,12 @@ def _value(entry: Mapping[str, object]) -> ExpectedValue:
     _only_known(entry, _VALUE_KEYS, "an expected value")
     kind = _kind(_string(entry, "kind"))
     value = _string(entry, "value")
-    if kind is not ValueKind.TEXT and not _is_number(value):
-        raise ValueError(f"the expected {kind.value} value {value!r} is not a number")
+    if kind is not ValueKind.TEXT and PLAIN_NUMBER.fullmatch(value) is None:
+        raise ValueError(
+            f"the expected {kind.value} value {value!r} is not a plain number "
+            "such as 1234.56 or -12"
+        )
     return ExpectedValue(kind=kind, value=value)
-
-
-def _is_number(text: str) -> bool:
-    try:
-        return Decimal(text).is_finite()
-    except InvalidOperation:
-        return False
 
 
 def _kind(name: str) -> ValueKind:
@@ -243,6 +244,8 @@ def _string(entry: Mapping[str, object], field: str) -> str:
 def _text(raw: object, field: str) -> str:
     if not isinstance(raw, str):
         raise ValueError(f"{field} must be given as text")
+    if not raw.strip():
+        raise ValueError(f"{field} must not be blank")
     return raw
 
 

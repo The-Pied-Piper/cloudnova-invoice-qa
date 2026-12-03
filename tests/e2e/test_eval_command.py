@@ -326,6 +326,45 @@ def test_a_mistyped_cases_file_stops_the_command_and_passes_nothing(
     assert captured.out == ""
 
 
+UNREADABLE_CASES = [
+    CASES.replace('value = "12"', 'value = "1e999999999999"'),
+    CASES.replace(
+        'arguments = { records = "invoices" }',
+        "arguments = { records = " + "[" * 500 + "]" * 500 + " }",
+    ),
+    CASES.replace(
+        '{ kind = "text", value = "LATAM" }', '{ kind = "text", value = "" }'
+    ),
+    "case = " + "[" * 5_000 + "]" * 5_000,
+    "this is not TOML",
+]
+
+
+@pytest.mark.parametrize("text", UNREADABLE_CASES)
+@pytest.mark.parametrize("argv", [["eval"], ["eval", "--mode", "full"]])
+def test_a_cases_file_that_cannot_be_used_stops_the_command_with_a_plain_message(
+    raw_row: RowFactory,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    text: str,
+    argv: list[str],
+) -> None:
+    assert text != CASES
+    model = RecordingModel([])
+    code = run(
+        settings(cases_file(tmp_path, text)),
+        argv,
+        adapters(model, twelve_invoices(raw_row)),
+    )
+
+    captured = capsys.readouterr()
+    assert code != 0
+    assert "EVAL_CASES_PATH" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert model.questions == []
+
+
 def test_the_default_mode_is_tools_and_mode_full_starts_the_model(
     raw_row: RowFactory, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -21,3 +21,7 @@ def read_cases(path: Path) -> list[EvalCase]:
         raise CasesFileError(f"cannot read {path}: {error.strerror}") from error
     except ValueError as error:
         raise CasesFileError(f"{path} is not a valid cases file: {error}") from error
+    except RecursionError as error:
+        raise CasesFileError(
+            f"{path} is not a valid cases file: it is nested too deeply"
+        ) from error
