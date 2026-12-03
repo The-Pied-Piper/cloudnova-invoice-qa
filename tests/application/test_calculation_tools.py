@@ -259,9 +259,10 @@ def test_the_request_is_in_the_request_line_and_the_text(tools: list[Tool]) -> N
         filters={"region": "EMEA"},
     )
 
-    for part in ("sum", "amount_usd", "EMEA"):
+    for part in ("amount_usd", "EMEA"):
         assert part in result.request_line
         assert part in result.text
+    assert "sum" in result.text
     assert "\n" not in result.request_line
 
 
@@ -331,7 +332,8 @@ def test_count_with_a_filter_gives_the_share_of_all_records(
 ) -> None:
     result = run(tools, "count", records="invoices", filters={"status": ["paid"]})
 
-    assert "4 of 7 (57.1%)" in result.text
+    assert "4 of 7 (57.1%) of all invoices matched the filters" in result.text
+    assert "Share of all records that matched" not in result.text
     assert result.invoice_ids == (
         "INV-100001",
         "INV-100004",
@@ -735,3 +737,137 @@ def test_invalid_input_is_an_error_result_and_not_an_exception(
     assert result.invoice_ids == ()
     assert result.text.strip()
     assert result.request_line.strip()
+
+
+# the wording of the result text
+
+
+def lines_of(result: ToolResult) -> list[str]:
+    return result.text.splitlines()
+
+
+def test_the_share_line_reads_matched_over_all_for_invoices_and_accounts(
+    tools: list[Tool],
+) -> None:
+    invoices = run(tools, "count", records="invoices", filters={"status": ["paid"]})
+    accounts = run(tools, "count", records="accounts", filters={"churned": True})
+
+    assert "4 of 7 (57.1%) of all invoices matched the filters" in lines_of(invoices)
+    assert "1 of 3 (33.3%) of all accounts matched the filters" in lines_of(accounts)
+
+
+def test_an_empty_store_prints_its_share_as_0_0_percent(
+    tools: list[Tool],
+) -> None:
+    empty = InMemoryInvoiceStore()
+
+    result = run(
+        build_calculation_tools(empty),
+        "count",
+        records="invoices",
+        filters={"status": ["paid"]},
+    )
+
+    assert not result.is_error
+    assert "0 of 0 (0.0%) of all invoices matched the filters" in lines_of(result)
+    assert "(0%)" not in result.text
+
+
+def test_group_lines_use_thousands_separators_and_say_1_record(
+    tools: list[Tool],
+) -> None:
+    result = run(
+        tools, "sum", records="invoices", field="amount_usd", group_by="status"
+    )
+
+    assert "paid: 3,600.00 (4 records)" in lines_of(result)
+    assert "failed: 700.00 (1 record)" in lines_of(result)
+    assert "pending: 300.00 (1 record)" in lines_of(result)
+    assert "refunded: -200.00 (1 record)" in lines_of(result)
+    assert "1 records" not in result.text
+
+
+def test_group_lines_of_a_sum_over_plans_have_separators(tools: list[Tool]) -> None:
+    result = run(tools, "sum", records="invoices", field="amount_usd", group_by="plan")
+
+    assert "starter: 2,500.00 (2 records)" in lines_of(result)
+    assert "pro: 1,100.00 (3 records)" in lines_of(result)
+
+
+@pytest.mark.parametrize("field", ["amount_usd", "recognised_usd", "seats"])
+def test_a_field_accounts_do_not_have_is_named_as_such_and_not_as_missing(
+    tools: list[Tool], field: str
+) -> None:
+    result = run(tools, "average", records="accounts", field=field)
+
+    assert result.is_error
+    assert f"accounts have no field `{field}`" in result.text
+    assert "mrr_usd" in result.text
+    assert "needs a field" not in result.text
+
+
+def test_a_missing_field_over_accounts_still_names_mrr_usd(tools: list[Tool]) -> None:
+    result = run(tools, "sum", records="accounts")
+
+    assert result.is_error
+    assert "mrr_usd" in result.text
+
+
+# the request line is built whatever the arguments are
+
+
+def nested(depth: int) -> JsonValue:
+    value: JsonValue = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+@pytest.mark.parametrize("name", ["sum", "count", "average"])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {
+            "records": "invoices",
+            "field": "seats",
+            "group_by": "plan",
+            "top_n": 10**5000,
+        },
+        {
+            "records": "invoices",
+            "field": "seats",
+            "filters": {"status": nested(100_000)},
+        },
+        {"records": "invoices", "field": "seats", "extra": nested(100_000)},
+        {"records": nested(100_000)},
+    ],
+    ids=["5000-digit-top_n", "deep-filter", "deep-unknown-input", "deep-records"],
+)
+def test_building_the_request_line_never_raises_and_the_call_is_an_error_result(
+    tools: list[Tool], name: str, arguments: dict[str, JsonValue]
+) -> None:
+    (tool,) = [t for t in tools if t.name == name]
+
+    result = tool.function(arguments)
+
+    assert result.is_error
+    assert result.invoice_ids == ()
+    assert result.text.strip()
+    assert isinstance(result.request_line, str)
+    assert "\n" not in result.request_line
+
+
+@pytest.mark.parametrize("name", ["sum", "count", "average"])
+def test_the_request_line_does_not_repeat_the_tools_name(
+    tools: list[Tool], name: str
+) -> None:
+    # The command prints "<n>. <tool>: <request line>", so the name comes once.
+    tool = next(tool for tool in tools if tool.name == name)
+    arguments: dict[str, JsonValue] = {"records": "invoices"}
+    if name != "count":
+        arguments["field"] = "amount_usd"
+
+    result = tool.function(arguments)
+
+    assert not result.request_line.startswith(name)
+    assert result.request_line.startswith("{")

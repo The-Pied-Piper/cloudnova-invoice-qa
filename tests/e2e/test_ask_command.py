@@ -437,3 +437,59 @@ def test_an_empty_final_answer_is_a_plain_error_and_prints_nothing_on_stdout(
     assert captured.out == ""
     assert captured.err.strip()
     assert "Traceback" not in captured.err
+
+
+COUNT = ToolCall(
+    name="count",
+    arguments={"records": "invoices", "filters": {"status": ["paid"]}},
+)
+COUNT_ANSWER = "All 12 of Initech Corp's invoices are paid."
+COUNT_SOURCES = (
+    f"{COUNT_ANSWER}\n"
+    "\n"
+    "Sources\n"
+    '1. count: {"records": "invoices", "filters": {"status": ["paid"]}}\n'
+    f"   12 invoices: {FIRST_TEN}, and 2 more\n"
+)
+
+
+def test_the_model_gets_search_sum_count_and_average_in_that_order(
+    raw_row: RowFactory,
+) -> None:
+    model = worked_example_model()
+
+    run(settings(), ["ask", QUESTION], adapters(model, initech_store(raw_row)))
+
+    assert [tool.name for tool in model.tools] == ["search", "sum", "count", "average"]
+
+
+def test_a_scripted_count_call_prints_its_source_like_a_search_source(
+    raw_row: RowFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = ScriptedLanguageModel(
+        [ToolCalls(calls=(COUNT,)), FinalAnswer(text=COUNT_ANSWER)]
+    )
+
+    code = run(settings(), ["ask", QUESTION], adapters(model, initech_store(raw_row)))
+
+    captured = capsys.readouterr()
+    assert captured.out == COUNT_SOURCES
+    assert captured.err == ""
+    assert code == 0
+
+
+def test_the_count_result_sent_back_carries_all_the_ids_and_the_share_line(
+    raw_row: RowFactory,
+) -> None:
+    model = ScriptedLanguageModel(
+        [ToolCalls(calls=(COUNT,)), FinalAnswer(text=COUNT_ANSWER)]
+    )
+
+    run(settings(), ["ask", QUESTION], adapters(model, initech_store(raw_row)))
+
+    ((result,),) = model.tool_results
+    assert not result.is_error
+    assert result.invoice_ids == tuple(f"INV-{n:06d}" for n in range(1, 13))
+    assert "12 of 12 (100.0%) of all invoices matched the filters" in (
+        result.text.splitlines()
+    )

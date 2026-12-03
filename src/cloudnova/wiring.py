@@ -8,6 +8,7 @@ from cloudnova.adapter.cli.commands import Commands, ProgressReporter, run_comma
 from cloudnova.adapter.csv_source import CsvInvoiceSource, InvoiceFileError
 from cloudnova.adapter.postgres import PostgresInvoiceStore
 from cloudnova.application.ask import AskUseCase
+from cloudnova.application.calculation_tools import build_calculation_tools
 from cloudnova.application.errors import MissingSetting, StoreEmpty
 from cloudnova.application.ingest import IngestSummary, ingest
 from cloudnova.application.instructions import INSTRUCTIONS
@@ -72,7 +73,10 @@ def _ask(settings: Settings, given: Adapters) -> AskUseCase:
 
 def _tools(store: InvoiceStore, embedder: Embedder, settings: Settings) -> list[Tool]:
     """The tools the model may call."""
-    return [build_search_tool(store, embedder, settings.search_top_k)]
+    return [
+        build_search_tool(store, embedder, settings.search_top_k),
+        *build_calculation_tools(store),
+    ]
 
 
 def _embedder(given: Adapters) -> Embedder:
