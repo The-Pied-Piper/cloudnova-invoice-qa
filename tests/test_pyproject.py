@@ -117,19 +117,22 @@ COMPOSITION_ROOT = [
 
 
 ADAPTERS = [
+    "cloudnova.adapter.claude",
     "cloudnova.adapter.cli",
     "cloudnova.adapter.csv_source",
     "cloudnova.adapter.embedder",
     "cloudnova.adapter.postgres",
 ]
 LIBRARY_HOMES = {
+    "anthropic": "cloudnova.adapter.claude",
+    "httpx2": "cloudnova.adapter.claude",
     "fastembed": "cloudnova.adapter.embedder",
     "psycopg": "cloudnova.adapter.postgres",
     "pgvector": "cloudnova.adapter.postgres",
 }
 
 
-def test_all_four_adapters_are_independent_of_each_other(
+def test_all_five_adapters_are_independent_of_each_other(
     contracts: list[dict[str, object]],
 ) -> None:
     independent = [item for item in contracts if item.get("type") == "independence"]
@@ -148,16 +151,19 @@ def test_each_library_is_forbidden_everywhere_but_its_own_adapter(
     assert (LIBRARY_HOMES[library], library) not in pairs
 
 
-def test_the_composition_root_is_named_only_in_the_layers_may_not_import_it_contract(
+def test_the_composition_root_is_forbidden_to_be_imported_only_by_the_layers(
     contracts: list[dict[str, object]],
 ) -> None:
+    # It may also be named as a place that is itself barred from importing a library.
     naming = [
         item
         for item in contracts
-        if any(module in repr(item) for module in COMPOSITION_ROOT)
+        if item.get("type") == "forbidden"
+        and any(
+            module in strings(item["forbidden_modules"]) for module in COMPOSITION_ROOT
+        )
     ]
     assert len(naming) == 1
-    assert naming[0].get("type") == "forbidden"
     assert sorted(strings(naming[0]["source_modules"])) == [
         "cloudnova.adapter",
         "cloudnova.application",

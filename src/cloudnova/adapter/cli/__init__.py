@@ -2,10 +2,20 @@
 
 import argparse
 from collections import Counter
+from dataclasses import dataclass
 
 from cloudnova.application.ingest import IngestSummary
 
 SHOWN_REJECTIONS = 10
+ASK_COMMAND = "ask"
+
+
+@dataclass(frozen=True, slots=True)
+class AskArguments:
+    """The plain values of an `ask` command line."""
+
+    question: str
+    all_citations: bool
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -15,7 +25,27 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "ingest", help="read the export and replace the stored invoices"
     )
+    ask = commands.add_parser(
+        ASK_COMMAND, help="answer a question about the invoices, citing them"
+    )
+    ask.add_argument("question", help="the question, in plain English")
+    ask.add_argument(
+        "--all-citations",
+        action="store_true",
+        help="list every invoice ID each tool used, not only the first 10",
+    )
     return parser
+
+
+def ask_arguments(namespace: argparse.Namespace) -> AskArguments | None:
+    """The `ask` arguments of a parsed command line, or None for another command."""
+    question = getattr(namespace, "question", None)
+    if namespace.command != ASK_COMMAND or not isinstance(question, str):
+        return None
+    return AskArguments(
+        question=question,
+        all_citations=bool(getattr(namespace, "all_citations", False)),
+    )
 
 
 def format_progress(done: int, total: int) -> str:

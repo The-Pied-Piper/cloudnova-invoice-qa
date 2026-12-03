@@ -23,3 +23,11 @@ class ModelUnavailable(ApplicationError):
 
 class ModelRefused(ApplicationError):
     """The language model declined to answer."""
+
+
+class MissingSetting(ApplicationError):
+    """A setting the command needs is not set."""
+
+
+class StoreEmpty(ApplicationError):
+    """The invoice store holds no invoices."""
