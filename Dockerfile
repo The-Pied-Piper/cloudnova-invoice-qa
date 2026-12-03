@@ -22,6 +22,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Download the embedding model into the image, then stop the library from
 # looking for it on the network.
 RUN python -c "from fastembed import TextEmbedding; TextEmbedding(model_name='BAAI/bge-small-en-v1.5')"
+RUN chmod -R a+rX /opt/fastembed
 ENV HF_HUB_OFFLINE=1
 
 RUN useradd --create-home app

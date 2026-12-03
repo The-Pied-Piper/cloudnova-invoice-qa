@@ -2,15 +2,17 @@
 
 import datetime
 from collections.abc import Callable
+from dataclasses import replace
 from decimal import Decimal
 
 import psycopg
 import pytest
 from conftest import RowFactory
-from database import clean_database, drop_vector_extension
+from database import UNPARSEABLE_URLS, clean_database, drop_vector_extension
 from store_contract import InvoiceStoreContract, make_invoice, vector_at
 
 from cloudnova.adapter.postgres import PostgresInvoiceStore
+from cloudnova.application import errors
 from cloudnova.application.errors import ApplicationError, DatabaseUnreachable
 from cloudnova.application.ports import InvoiceStore, Vector
 from cloudnova.domain.invoice import (
@@ -210,8 +212,14 @@ def too_short(
     return invoices[:2], [vectors[0], [0.5, 0.5, 0.5]]
 
 
-@pytest.mark.parametrize("failing", [duplicated, too_short])
-def test_a_write_that_fails_leaves_exactly_what_the_store_held(
+def with_nul(
+    invoices: list[Invoice], vectors: list[Vector]
+) -> tuple[list[Invoice], list[Vector]]:
+    return [replace(invoices[0], account_name="Acme\x00Ltd")], vectors[:1]
+
+
+@pytest.mark.parametrize("failing", [duplicated, too_short, with_nul])
+def test_a_write_that_fails_raises_a_store_failure_and_leaves_what_the_store_held(
     database_url: str,
     invoices: list[Invoice],
     vectors: list[Vector],
@@ -224,14 +232,32 @@ def test_a_write_that_fails_leaves_exactly_what_the_store_held(
     before = sorted_by_row(store)
     bad_invoices, bad_vectors = failing(invoices, vectors)
 
-    with pytest.raises((psycopg.Error, ValueError)):
+    with pytest.raises(errors.StoreFailure) as raised:
         store.replace_all(bad_invoices, bad_vectors, [])
 
+    assert not isinstance(raised.value, psycopg.Error)
+    assert str(raised.value)
     after = PostgresInvoiceStore(database_url=database_url, vector_size=SIZE)
     assert sorted_by_row(after) == before == invoices[2:5]
     assert scalar(database_url, "SELECT count(*) FROM rejects") == 1
     found = after.nearest(vector_at(0.0, SIZE), 10)
     assert found.matched == 3
+
+
+def test_a_store_failure_is_an_application_error() -> None:
+    assert issubclass(errors.StoreFailure, ApplicationError)
+
+
+def test_a_different_number_of_vectors_than_invoices_is_a_callers_mistake(
+    database_url: str, invoices: list[Invoice], vectors: list[Vector]
+) -> None:
+    store = PostgresInvoiceStore(database_url=database_url, vector_size=SIZE)
+    store.replace_all(invoices[:2], vectors[:2], [])
+
+    with pytest.raises(ValueError):
+        store.replace_all(invoices[:3], vectors[:2], [])
+
+    assert sorted_by_row(store) == invoices[:2]
 
 
 UNREACHABLE = f"postgresql://someone:{SECRET}@127.0.0.1:1/nowhere"
@@ -241,23 +267,34 @@ def test_database_unreachable_is_an_application_error() -> None:
     assert issubclass(DatabaseUnreachable, ApplicationError)
 
 
-@pytest.mark.parametrize(
-    "operation", ["all_invoices", "nearest", "get_invoice", "replace_all"]
-)
-def test_an_unreachable_server_names_the_host_and_never_the_password(
-    operation: str, invoices: list[Invoice], vectors: list[Vector]
+def test_building_the_store_for_an_unreachable_server_raises_at_once(
+    invoices: list[Invoice], vectors: list[Vector]
 ) -> None:
     with pytest.raises(DatabaseUnreachable) as raised:
-        store = PostgresInvoiceStore(database_url=UNREACHABLE, vector_size=SIZE)
-        match operation:
-            case "all_invoices":
-                store.all_invoices()
-            case "nearest":
-                store.nearest(vector_at(0.0, SIZE), 5)
-            case "get_invoice":
-                store.get_invoice("INV-1")
-            case _:
-                store.replace_all(invoices, vectors, [])
+        PostgresInvoiceStore(database_url=UNREACHABLE, vector_size=SIZE)
 
     assert "127.0.0.1" in str(raised.value)
     assert SECRET not in str(raised.value)
+
+
+@pytest.mark.parametrize("url", ["postgresql://u:s3@cr3t@127.0.0.1:1/db"])
+def test_a_password_with_an_at_sign_is_not_shown_as_the_host(url: str) -> None:
+    with pytest.raises(DatabaseUnreachable) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    message = str(raised.value)
+    assert "127.0.0.1" in message
+    assert "cr3t" not in message
+    assert "s3" not in message
+
+
+@pytest.mark.parametrize("url", UNPARSEABLE_URLS)
+def test_a_connection_string_the_driver_refuses_gives_an_error_without_its_text(
+    url: str,
+) -> None:
+    with pytest.raises(ApplicationError) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    assert not isinstance(raised.value, psycopg.Error)
+    assert "s3cr3t" not in str(raised.value)
+    assert "s3cr3t" not in repr(raised.value)

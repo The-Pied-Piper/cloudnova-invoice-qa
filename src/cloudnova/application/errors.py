@@ -9,6 +9,14 @@ class DatabaseUnreachable(ApplicationError):
     """The invoice store could not be reached."""
 
 
+class InvalidConnectionString(ApplicationError):
+    """The database connection string cannot be used."""
+
+
+class StoreFailure(ApplicationError):
+    """A store operation failed for a reason other than the connection."""
+
+
 class ModelUnavailable(ApplicationError):
     """The language model could not be reached or did not answer."""
 

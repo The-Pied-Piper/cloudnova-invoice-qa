@@ -35,12 +35,19 @@ class CsvInvoiceSource:
                 f"{self._path} has the wrong header: expected the columns "
                 f"{', '.join(COLUMNS)}"
             )
+        number = 0
         for number, fields in enumerate(reader, 1):
             if len(fields) != len(COLUMNS):
                 raise InvoiceFileError(
                     f"{self._path}, row {number}: has {len(fields)} fields, "
                     f"expected {len(COLUMNS)}"
                 )
+            if any("\x00" in field for field in fields):
+                raise InvoiceFileError(
+                    f"{self._path}, row {number}: has a NUL character in a field"
+                )
             yield RawRow(
                 row_number=number, values=dict(zip(COLUMNS, fields, strict=True))
             )
+        if number == 0:
+            raise InvoiceFileError(f"{self._path} has no data rows")

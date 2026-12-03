@@ -7,7 +7,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from conftest import RowFactory
-from database import clean_database
+from database import UNPARSEABLE_URLS, clean_database
 from fakes import FakeEmbedder, FakeInvoiceSource
 
 from cloudnova.adapter.postgres import PostgresInvoiceStore
@@ -213,6 +213,158 @@ def test_a_row_with_region_anz_is_rejected_and_stored_and_the_rest_are_stored(
             store_at(database_url).all_invoices(), key=lambda i: i.row_number
         )
     ] == ["INV-1", "INV-3"]
+
+
+class CountingEmbedder(FakeEmbedder):
+    """The fake embedder, counting how often it is asked to embed anything."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    def embed_documents(self, texts: Sequence[str]) -> list[Vector]:
+        self.calls += 1
+        return super().embed_documents(texts)
+
+    def embed_query(self, text: str) -> Vector:
+        self.calls += 1
+        return super().embed_query(text)
+
+
+class WrongLengthEmbedder(FakeEmbedder):
+    """Reports 8 numbers per vector and returns 3."""
+
+    def embed_documents(self, texts: Sequence[str]) -> list[Vector]:
+        return [[0.5, 0.5, 0.5] for _ in texts]
+
+
+def previous_run(database_url: str, raw_row: RowFactory) -> list[Invoice]:
+    ingest(FakeInvoiceSource([raw_row()]), FakeEmbedder(), store_at(database_url))
+    return store_at(database_url).all_invoices()
+
+
+def test_an_unreachable_database_is_found_before_anything_is_embedded(
+    repo_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    embedder = CountingEmbedder()
+    settings = settings_from_mapping(
+        {
+            "DATABASE_URL": f"postgresql://someone:{SECRET}@127.0.0.1:1/nowhere",
+            "INVOICE_CSV_PATH": str(repo_root / "data" / "cloudnova_invoices.csv"),
+        }
+    )
+
+    code = run(settings, ["ingest"], embedder=embedder)
+
+    assert code == 1
+    assert embedder.calls == 0
+    assert "Embedded" not in capsys.readouterr().err
+
+
+def test_a_password_with_an_at_sign_never_reaches_the_user(
+    repo_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {
+        "DATABASE_URL": "postgresql://u:s3@cr3t@127.0.0.1:1/db",
+        "INVOICE_CSV_PATH": str(repo_root / "data" / "cloudnova_invoices.csv"),
+    }
+
+    code = run_ingest(env)
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "127.0.0.1" in err
+    assert "cr3t" not in err
+    assert "s3" not in err
+
+
+@pytest.mark.parametrize("url", UNPARSEABLE_URLS)
+def test_a_connection_string_that_cannot_be_used_gives_one_plain_message(
+    repo_root: Path, url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {
+        "DATABASE_URL": url,
+        "INVOICE_CSV_PATH": str(repo_root / "data" / "cloudnova_invoices.csv"),
+    }
+
+    code = run_ingest(env)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert captured.err == "DATABASE_URL is not a valid connection string\n"
+
+
+def test_a_write_that_fails_prints_a_plain_message_and_leaves_the_store_alone(
+    tmp_path: Path,
+    database_url: str,
+    raw_row: RowFactory,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    before = previous_run(database_url, raw_row)
+    path = write_export(
+        tmp_path / "x.csv", [list(raw_row(row_number=7).values.values())]
+    )
+
+    code = run(
+        settings_from_mapping(settings_for(database_url, path)),
+        ["ingest"],
+        embedder=WrongLengthEmbedder(),
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert captured.err.strip() != ""
+    assert "Traceback" not in captured.err
+    assert "psycopg" not in captured.err
+    assert store_at(database_url).all_invoices() == before
+
+
+def test_a_nul_character_stops_ingest_before_anything_is_embedded_or_stored(
+    tmp_path: Path,
+    database_url: str,
+    raw_row: RowFactory,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    before = previous_run(database_url, raw_row)
+    good = list(raw_row().values.values())
+    bad = [*good[:2], "Init\x00ech", *good[3:]]
+    path = write_export(tmp_path / "x.csv", [good, bad])
+    embedder = CountingEmbedder()
+
+    code = run(
+        settings_from_mapping(settings_for(database_url, path)),
+        ["ingest"],
+        embedder=embedder,
+    )
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "INVOICE_CSV_PATH" in err
+    assert "row 2" in err
+    assert "Traceback" not in err
+    assert embedder.calls == 0
+    assert store_at(database_url).all_invoices() == before
+
+
+def test_a_file_with_no_data_rows_stops_ingest_and_leaves_the_store_alone(
+    tmp_path: Path,
+    database_url: str,
+    raw_row: RowFactory,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    before = previous_run(database_url, raw_row)
+    path = write_export(tmp_path / "x.csv", [])
+
+    code = run_ingest(settings_for(database_url, path))
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "INVOICE_CSV_PATH" in captured.err
+    assert "has no data rows" in captured.err
+    assert store_at(database_url).all_invoices() == before
 
 
 class BrokenEmbedder(FakeEmbedder):

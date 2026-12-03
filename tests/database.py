@@ -50,3 +50,11 @@ def drop_vector_extension(url: str) -> None:
     """Remove the `vector` extension, as in a database that was never ingested."""
     with psycopg.connect(url) as conn:
         conn.execute("DROP EXTENSION IF EXISTS vector CASCADE")
+
+
+# Connection strings the driver cannot use; each hides the text "s3cr3t".
+UNPARSEABLE_URLS = [
+    "u:s3cr3t",
+    "host=127.0.0.1 password='s3cr3t",
+    "postgresql://u:s3cr3t@127.0.0.1:1/db?nonsense=s3cr3t",
+]

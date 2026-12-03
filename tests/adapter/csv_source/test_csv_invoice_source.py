@@ -78,8 +78,31 @@ def test_windows_line_endings_leave_no_carriage_return_in_the_values(
     assert rows[1].values["support_tickets"] == "0"
 
 
-def test_a_file_with_no_rows_yields_none(tmp_path: Path) -> None:
-    assert read(write_csv(tmp_path / "x.csv", [])) == []
+def test_a_file_with_a_header_and_no_data_rows_is_a_file_problem(
+    tmp_path: Path,
+) -> None:
+    path = write_csv(tmp_path / "x.csv", [])
+
+    with pytest.raises(InvoiceFileError) as raised:
+        read(path)
+
+    assert str(path) in str(raised.value)
+    assert "has no data rows" in str(raised.value)
+
+
+@pytest.mark.parametrize("column", ["account_name", "support_tickets"])
+def test_a_nul_character_in_any_field_names_the_row(
+    tmp_path: Path, column: str
+) -> None:
+    path = write_csv(
+        tmp_path / "x.csv", [fields(), fields(**{column: "a\x00b"}), fields()]
+    )
+
+    with pytest.raises(InvoiceFileError) as raised:
+        read(path)
+
+    assert str(path) in str(raised.value)
+    assert "row 2" in str(raised.value)
 
 
 def test_it_can_be_read_more_than_once(tmp_path: Path) -> None:

@@ -12,7 +12,11 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
-from cloudnova.application.errors import DatabaseUnreachable
+from cloudnova.application.errors import (
+    DatabaseUnreachable,
+    InvalidConnectionString,
+    StoreFailure,
+)
 from cloudnova.application.ports import NearestInvoices, Vector
 from cloudnova.domain.invoice import (
     BillingCycle,
@@ -32,6 +36,8 @@ CONNECT_TIMEOUT_SECONDS = 10
 # letters (for example `ß`); the 200 account names in the export are plain ASCII,
 # so both rules give the same result on this data.
 _ACCOUNT_MATCH = "lower(account_name) = lower(%s)"
+
+_FAILURE_MESSAGE = "the database could not complete the operation"
 
 _COLUMNS = (
     "row_number",
@@ -100,6 +106,7 @@ class PostgresInvoiceStore:
     def __init__(self, database_url: str, vector_size: int) -> None:
         self._database_url = database_url
         self._vector_size = vector_size
+        self._connect().close()
 
     def replace_all(
         self,
@@ -110,72 +117,78 @@ class PostgresInvoiceStore:
         """Replace all contents in one transaction, creating the tables anew."""
         if len(invoices) != len(vectors):
             raise ValueError("there must be one vector per invoice")
-        placeholders = ", ".join(["%s"] * (len(_COLUMNS) + 1))
-        with self._connect() as conn:
-            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            register_vector(conn)
-            conn.execute("DROP TABLE IF EXISTS invoices, rejects")
-            conn.execute(
-                "CREATE TABLE invoices ("
-                "row_number integer NOT NULL, raw_values jsonb NOT NULL, "
-                "invoice_id text PRIMARY KEY, account_id text NOT NULL, "
-                "account_name text NOT NULL, contact_email text, "
-                "region text NOT NULL, industry text, plan text NOT NULL, "
-                "billing_cycle text NOT NULL, seats integer NOT NULL, "
-                "currency text NOT NULL, amount numeric NOT NULL, "
-                "discount_pct numeric NOT NULL, status text NOT NULL, "
-                "payment_method text, signup_date date NOT NULL, "
-                "invoice_date date NOT NULL, churned boolean NOT NULL, "
-                "csat_score integer, support_tickets integer NOT NULL, "
-                "amount_usd numeric NOT NULL, mrr_usd numeric NOT NULL, "
-                "recognised_usd numeric NOT NULL, "
-                f"embedding vector({int(self._vector_size)}) NOT NULL)".encode()
-            )
-            conn.execute(
-                "CREATE TABLE rejects (row_number integer PRIMARY KEY, "
-                "raw_values jsonb NOT NULL, reasons jsonb NOT NULL)"
-            )
-            conn.cursor().executemany(
-                f"INSERT INTO invoices ({', '.join(_COLUMNS)}, embedding) "
-                f"VALUES ({placeholders})".encode(),
-                [
-                    (*_values(invoice), PgVector(list(vector)))
-                    for invoice, vector in zip(invoices, vectors, strict=True)
-                ],
-            )
-            conn.cursor().executemany(
-                "INSERT INTO rejects (row_number, raw_values, reasons) "
-                "VALUES (%s, %s, %s)",
-                [
-                    (
-                        rejection.row_number,
-                        Jsonb(dict(rejection.raw_values)),
-                        Jsonb(
-                            [
-                                {
-                                    "field": problem.field,
-                                    "value": problem.value,
-                                    "expected": problem.expected,
-                                }
-                                for problem in rejection.problems
-                            ]
-                        ),
-                    )
-                    for rejection in rejections
-                ],
-            )
+        try:
+            placeholders = ", ".join(["%s"] * (len(_COLUMNS) + 1))
+            with self._connect() as conn:
+                conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+                register_vector(conn)
+                conn.execute("DROP TABLE IF EXISTS invoices, rejects")
+                conn.execute(
+                    "CREATE TABLE invoices ("
+                    "row_number integer NOT NULL, raw_values jsonb NOT NULL, "
+                    "invoice_id text PRIMARY KEY, account_id text NOT NULL, "
+                    "account_name text NOT NULL, contact_email text, "
+                    "region text NOT NULL, industry text, plan text NOT NULL, "
+                    "billing_cycle text NOT NULL, seats integer NOT NULL, "
+                    "currency text NOT NULL, amount numeric NOT NULL, "
+                    "discount_pct numeric NOT NULL, status text NOT NULL, "
+                    "payment_method text, signup_date date NOT NULL, "
+                    "invoice_date date NOT NULL, churned boolean NOT NULL, "
+                    "csat_score integer, support_tickets integer NOT NULL, "
+                    "amount_usd numeric NOT NULL, mrr_usd numeric NOT NULL, "
+                    "recognised_usd numeric NOT NULL, "
+                    f"embedding vector({int(self._vector_size)}) NOT NULL)".encode()
+                )
+                conn.execute(
+                    "CREATE TABLE rejects (row_number integer PRIMARY KEY, "
+                    "raw_values jsonb NOT NULL, reasons jsonb NOT NULL)"
+                )
+                conn.cursor().executemany(
+                    f"INSERT INTO invoices ({', '.join(_COLUMNS)}, embedding) "
+                    f"VALUES ({placeholders})".encode(),
+                    [
+                        (*_values(invoice), PgVector(list(vector)))
+                        for invoice, vector in zip(invoices, vectors, strict=True)
+                    ],
+                )
+                conn.cursor().executemany(
+                    "INSERT INTO rejects (row_number, raw_values, reasons) "
+                    "VALUES (%s, %s, %s)",
+                    [
+                        (
+                            rejection.row_number,
+                            Jsonb(dict(rejection.raw_values)),
+                            Jsonb(
+                                [
+                                    {
+                                        "field": problem.field,
+                                        "value": problem.value,
+                                        "expected": problem.expected,
+                                    }
+                                    for problem in rejection.problems
+                                ]
+                            ),
+                        )
+                        for rejection in rejections
+                    ],
+                )
+        except psycopg.Error as error:
+            raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def all_invoices(self) -> list[Invoice]:
         """Return every cleaned invoice, in row order."""
-        with self._connect() as conn:
-            if not _has_invoices_table(conn):
-                return []
-            rows = (
-                conn.cursor(row_factory=class_row(_Row))
-                .execute(f"{_SELECT} ORDER BY row_number".encode())
-                .fetchall()
-            )
-        return [_invoice(row) for row in rows]
+        try:
+            with self._connect() as conn:
+                if not _has_invoices_table(conn):
+                    return []
+                rows = (
+                    conn.cursor(row_factory=class_row(_Row))
+                    .execute(f"{_SELECT} ORDER BY row_number".encode())
+                    .fetchall()
+                )
+            return [_invoice(row) for row in rows]
+        except psycopg.Error as error:
+            raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def nearest(
         self, vector: Vector, limit: int, account_name: str | None = None
@@ -183,37 +196,45 @@ class PostgresInvoiceStore:
         """Return up to `limit` invoices nearest by cosine distance, nearest first."""
         if limit < 0:
             raise ValueError("the limit must not be negative")
-        where = "" if account_name is None else f" WHERE {_ACCOUNT_MATCH}"
-        account = [] if account_name is None else [account_name]
-        with self._connect() as conn:
-            if not _has_invoices_table(conn):
-                return NearestInvoices(invoices=(), matched=0)
-            register_vector(conn)
-            counted = conn.execute(
-                f"SELECT count(*) FROM invoices{where}".encode(), account
-            ).fetchone()
-            query = f"{_SELECT}{where} ORDER BY embedding <=> %s, row_number LIMIT %s"
-            rows = (
-                conn.cursor(row_factory=class_row(_Row))
-                .execute(query.encode(), [*account, PgVector(list(vector)), limit])
-                .fetchall()
+        try:
+            where = "" if account_name is None else f" WHERE {_ACCOUNT_MATCH}"
+            account = [] if account_name is None else [account_name]
+            with self._connect() as conn:
+                if not _has_invoices_table(conn):
+                    return NearestInvoices(invoices=(), matched=0)
+                register_vector(conn)
+                counted = conn.execute(
+                    f"SELECT count(*) FROM invoices{where}".encode(), account
+                ).fetchone()
+                query = (
+                    f"{_SELECT}{where} ORDER BY embedding <=> %s, row_number LIMIT %s"
+                )
+                rows = (
+                    conn.cursor(row_factory=class_row(_Row))
+                    .execute(query.encode(), [*account, PgVector(list(vector)), limit])
+                    .fetchall()
+                )
+            matched = 0 if counted is None else int(counted[0])
+            return NearestInvoices(
+                invoices=tuple(_invoice(row) for row in rows), matched=matched
             )
-        matched = 0 if counted is None else int(counted[0])
-        return NearestInvoices(
-            invoices=tuple(_invoice(row) for row in rows), matched=matched
-        )
+        except psycopg.Error as error:
+            raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def get_invoice(self, invoice_id: str) -> Invoice | None:
         """Return one invoice by ID, or None if there is none."""
-        with self._connect() as conn:
-            if not _has_invoices_table(conn):
-                return None
-            row = (
-                conn.cursor(row_factory=class_row(_Row))
-                .execute(f"{_SELECT} WHERE invoice_id = %s".encode(), [invoice_id])
-                .fetchone()
-            )
-        return None if row is None else _invoice(row)
+        try:
+            with self._connect() as conn:
+                if not _has_invoices_table(conn):
+                    return None
+                row = (
+                    conn.cursor(row_factory=class_row(_Row))
+                    .execute(f"{_SELECT} WHERE invoice_id = %s".encode(), [invoice_id])
+                    .fetchone()
+                )
+            return None if row is None else _invoice(row)
+        except psycopg.Error as error:
+            raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def _connect(self) -> psycopg.Connection:
         try:
@@ -221,10 +242,32 @@ class PostgresInvoiceStore:
                 self._database_url, connect_timeout=CONNECT_TIMEOUT_SECONDS
             )
         except psycopg.OperationalError as error:
-            host = conninfo_to_dict(self._database_url).get("host") or "localhost"
             raise DatabaseUnreachable(
-                f"cannot reach the database at host {host}"
+                f"cannot reach the database at host {_host(self._database_url)}"
             ) from error
+        except psycopg.ProgrammingError as error:
+            raise InvalidConnectionString(
+                "the connection string cannot be used"
+            ) from error
+
+
+def _host(database_url: str) -> str:
+    """The host to name in a message, taken from after the last `@` of a URL.
+
+    A password may hold an unencoded `@`, so nothing before the last one is shown.
+    """
+    if "://" not in database_url:
+        try:
+            return str(conninfo_to_dict(database_url).get("host") or "localhost")
+        except psycopg.ProgrammingError:
+            return "localhost"
+    authority = database_url.split("://", 1)[1].rsplit("@", 1)[-1]
+    authority = authority.split("/", 1)[0].split("?", 1)[0]
+    if authority.startswith("["):
+        host = authority[1:].split("]", 1)[0]
+    else:
+        host = authority.split(":", 1)[0]
+    return host or "localhost"
 
 
 def _has_invoices_table(conn: psycopg.Connection) -> bool:

@@ -129,6 +129,30 @@ def test_dockerfile_downloads_the_model_into_a_fixed_folder_and_then_goes_offlin
     assert text.find("FASTEMBED_CACHE_PATH") < download
 
 
+def test_dockerfile_makes_the_model_folder_readable_by_the_app_user(
+    repo_root: Path,
+) -> None:
+    text = read(repo_root, "Dockerfile")
+    cache = re.search(r"FASTEMBED_CACHE_PATH[= ]\s*(/\S+)", text)
+    assert cache is not None
+    download = text.find("BAAI/bge-small-en-v1.5")
+    app_user = text.find("USER app")
+    permission_change = re.search(
+        rf"^RUN\b.*\b(chmod\s+-R\s+\S*[ao]\+r\S*|chown\s+-R\s+app\S*)\s+"
+        rf"{re.escape(cache.group(1))}",
+        text[download:],
+        re.M,
+    )
+    downloaded_as_app = 0 <= app_user < download
+    assert permission_change is not None or downloaded_as_app
+
+
+def test_compose_env_file_is_optional_for_the_app_service(repo_root: Path) -> None:
+    text = read(repo_root, "compose.yaml")
+    assert re.search(r"^\s*-\s*path:\s*\.env\s*$", text, re.M)
+    assert re.search(r"^\s*required:\s*false\s*$", text, re.M)
+
+
 def test_dockerfile_does_not_copy_the_data_folder(repo_root: Path) -> None:
     assert not re.search(
         r"^COPY\s+(\S+\s+)*\.?/?data\b", read(repo_root, "Dockerfile"), re.M

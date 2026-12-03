@@ -7,7 +7,11 @@ from cloudnova.adapter.cli import build_parser, format_progress, format_summary
 from cloudnova.adapter.csv_source import CsvInvoiceSource, InvoiceFileError
 from cloudnova.adapter.embedder import FastembedEmbedder
 from cloudnova.adapter.postgres import PostgresInvoiceStore
-from cloudnova.application.errors import ApplicationError, DatabaseUnreachable
+from cloudnova.application.errors import (
+    ApplicationError,
+    DatabaseUnreachable,
+    InvalidConnectionString,
+)
 from cloudnova.application.ingest import ingest
 from cloudnova.application.ports import Embedder
 from cloudnova.settings import Settings
@@ -42,6 +46,9 @@ def _ingest(settings: Settings, embedder: Embedder | None) -> int:
         )
     except InvoiceFileError as error:
         print(f"INVOICE_CSV_PATH: {error}", file=sys.stderr)
+        return 1
+    except InvalidConnectionString:
+        print("DATABASE_URL is not a valid connection string", file=sys.stderr)
         return 1
     except DatabaseUnreachable as error:
         print(f"DATABASE_URL: {error}", file=sys.stderr)
