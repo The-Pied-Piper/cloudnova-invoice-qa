@@ -1,6 +1,6 @@
 ---
 name: ticket-board
-description: Rebuild the project's ticket board, a claude.ai page with one coloured box per GitHub issue (grey to do, teal waiting to merge, green done), each linking to its ticket. Use whenever the user asks to refresh, update, rebuild or show the ticket board or status board, or wants an at-a-glance view of which tickets are done, in progress or waiting to merge.
+description: Rebuild the project's ticket board, a claude.ai page with one coloured box per GitHub issue (grey to do, yellow in progress, teal waiting to merge, green done), each linking to its ticket. Use whenever the user asks to refresh, update, rebuild or show the ticket board or status board, or wants an at-a-glance view of which tickets are done, in progress or waiting to merge.
 ---
 
 # Refresh the ticket board
@@ -22,7 +22,7 @@ This skill only reads from GitHub. It never changes an issue or a pull request.
 
 2. **Publish it over the existing board.** The board is the claude.ai artifact with slug `f3ff0b48-b135-4717-88a3-4e1ff4c7c065`. Read its current version, then publish the file from step 1 as `index.html` to that slug with that version as the base. Leave the title alone so it keeps the one it has. If the publish tool will not take a file from outside the working folder, read the file and publish its content directly.
 
-3. **Report.** Give the counts from the script's output in one sentence and the board's link.
+3. **Report.** Give the counts from the script's output (done, waiting to merge, in progress, to do) in one sentence and the board's link.
 
 ## If the board cannot be published
 
@@ -33,11 +33,14 @@ This skill only reads from GitHub. It never changes an issue or a pull request.
 
 | Colour | Status | Rule |
 |---|---|---|
-| Grey | To do | The issue is open and has no open pull request |
+| Grey | To do | The issue is open, with no branch of its own on GitHub and no pull request |
+| Yellow | In progress | The issue is open, has no open non-draft pull request, and either a branch named `<issue number>-...` exists on GitHub or a draft pull request is linked to it |
 | Teal | Waiting to merge | The issue is open and an open, non-draft pull request is linked to it |
 | Green | Done | The issue is closed |
 
-A pull request counts as linked when GitHub lists the issue among those it closes, or when its title or body says "Closes #n", "Refs #n" or "Part of #n". A draft pull request does not count, so a ticket stays grey until its pull request is ready.
+A pull request counts as linked when GitHub lists the issue among those it closes, or when its title or body says "Closes #n", "Refs #n" or "Part of #n". A draft pull request counts as in progress, not as waiting to merge.
+
+A ticket turns yellow when its branch is pushed, so push a ticket's branch (named `<issue number>-<short name>`) when work on it starts, even before it has a commit of its own. GitHub deletes the branch on merge, so nothing has to be cleared by hand.
 
 ## Changing the board
 
