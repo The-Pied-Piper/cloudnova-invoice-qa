@@ -393,3 +393,53 @@ def test_an_embedder_that_raises_leaves_the_database_as_it_was(
         )
 
     assert sorted(store.all_invoices(), key=lambda i: i.row_number) == before
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://127.0.0.1:1/db?password=a@SeCrEt",
+        "postgresql://u@127.0.0.1:1/db?password=SeCrEt@x",
+    ],
+)
+def test_a_password_in_the_query_of_the_address_never_reaches_the_user(
+    repo_root: Path, url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {
+        "DATABASE_URL": url,
+        "INVOICE_CSV_PATH": str(repo_root / "data" / "cloudnova_invoices.csv"),
+    }
+
+    code = run_ingest(env)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "DATABASE_URL" in captured.err
+    assert "127.0.0.1" in captured.err
+    assert "SeCrEt" not in captured.err
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:s3cr3t@db..example.com:5432/db",
+        "postgresql://u:s3cr3t@" + "a" * 70 + ":5432/db",
+    ],
+)
+def test_a_host_name_that_cannot_be_looked_up_gives_a_plain_message(
+    repo_root: Path, url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {
+        "DATABASE_URL": url,
+        "INVOICE_CSV_PATH": str(repo_root / "data" / "cloudnova_invoices.csv"),
+    }
+
+    code = run_ingest(env)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "DATABASE_URL" in captured.err
+    assert "s3cr3t" not in captured.err
+    assert "Traceback" not in captured.err

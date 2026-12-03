@@ -1,5 +1,6 @@
 """The Postgres adapter: cleaned invoices, rejects and embeddings in pgvector."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -172,7 +173,7 @@ class PostgresInvoiceStore:
                         for rejection in rejections
                     ],
                 )
-        except psycopg.Error as error:
+        except (psycopg.Error, UnicodeError) as error:
             raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def all_invoices(self) -> list[Invoice]:
@@ -187,7 +188,7 @@ class PostgresInvoiceStore:
                     .fetchall()
                 )
             return [_invoice(row) for row in rows]
-        except psycopg.Error as error:
+        except (psycopg.Error, UnicodeError) as error:
             raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def nearest(
@@ -218,7 +219,7 @@ class PostgresInvoiceStore:
             return NearestInvoices(
                 invoices=tuple(_invoice(row) for row in rows), matched=matched
             )
-        except psycopg.Error as error:
+        except (psycopg.Error, UnicodeError) as error:
             raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def get_invoice(self, invoice_id: str) -> Invoice | None:
@@ -233,7 +234,7 @@ class PostgresInvoiceStore:
                     .fetchone()
                 )
             return None if row is None else _invoice(row)
-        except psycopg.Error as error:
+        except (psycopg.Error, UnicodeError) as error:
             raise StoreFailure(_FAILURE_MESSAGE) from error
 
     def _connect(self) -> psycopg.Connection:
@@ -241,33 +242,51 @@ class PostgresInvoiceStore:
             return psycopg.connect(
                 self._database_url, connect_timeout=CONNECT_TIMEOUT_SECONDS
             )
-        except psycopg.OperationalError as error:
-            raise DatabaseUnreachable(
-                f"cannot reach the database at host {_host(self._database_url)}"
-            ) from error
-        except psycopg.ProgrammingError as error:
+        except psycopg.OperationalError:
+            # The driver's own text is dropped: it can quote the connection string.
+            raise DatabaseUnreachable(_unreachable(self._database_url)) from None
+        except psycopg.Error, UnicodeError:
             raise InvalidConnectionString(
                 "the connection string cannot be used"
-            ) from error
+            ) from None
 
 
-def _host(database_url: str) -> str:
-    """The host to name in a message, taken from after the last `@` of a URL.
+_HOST_TEXT = re.compile(r"[A-Za-z0-9._:,/\[\]-]+")
 
-    A password may hold an unencoded `@`, so nothing before the last one is shown.
+
+def _unreachable(database_url: str) -> str:
+    host = _host(database_url)
+    if host is None:
+        return "cannot reach the database; its host cannot be shown safely"
+    return f"cannot reach the database at host {host}"
+
+
+def _host(database_url: str) -> str | None:
+    """The host to name in a message, or None when none is safe to show.
+
+    A password may hold `@`, `/` or `?`, so a candidate is shown only if it reads
+    as a host: letters, digits and the punctuation of names, addresses and paths.
+    The driver's own reading of the string comes first. For a URL the second
+    candidate is what follows the last `@` before the path and the query.
     """
-    if "://" not in database_url:
-        try:
-            return str(conninfo_to_dict(database_url).get("host") or "localhost")
-        except psycopg.ProgrammingError:
-            return "localhost"
-    authority = database_url.split("://", 1)[1].rsplit("@", 1)[-1]
-    authority = authority.split("/", 1)[0].split("?", 1)[0]
-    if authority.startswith("["):
-        host = authority[1:].split("]", 1)[0]
+    candidates: list[str] = []
+    try:
+        parsed = conninfo_to_dict(database_url).get("host")
+    except psycopg.Error:
+        parsed = None
     else:
-        host = authority.split(":", 1)[0]
-    return host or "localhost"
+        candidates.append(str(parsed) if parsed else "localhost")
+    if "://" in database_url:
+        authority = re.split(r"[/?#]", database_url.split("://", 1)[1], maxsplit=1)[0]
+        last = authority.rsplit("@", 1)[-1]
+        if last.startswith("["):
+            candidates.append(last[1:].split("]", 1)[0])
+        else:
+            candidates.append(last.split(":", 1)[0])
+    for candidate in candidates:
+        if _HOST_TEXT.fullmatch(candidate):
+            return candidate
+    return None
 
 
 def _has_invoices_table(conn: psycopg.Connection) -> bool:

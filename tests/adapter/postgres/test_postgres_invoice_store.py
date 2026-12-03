@@ -1,6 +1,7 @@
 """The Postgres adapter, against a real pgvector database of its own."""
 
 import datetime
+import traceback
 from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
@@ -298,3 +299,74 @@ def test_a_connection_string_the_driver_refuses_gives_an_error_without_its_text(
     assert not isinstance(raised.value, psycopg.Error)
     assert "s3cr3t" not in str(raised.value)
     assert "s3cr3t" not in repr(raised.value)
+
+
+def everything_an_error_would_print(error: BaseException) -> str:
+    """The message and the whole traceback, causes included."""
+    return str(error) + "".join(traceback.format_exception(error))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://127.0.0.1:1/db?password=a@SeCrEt",
+        "postgresql://u@127.0.0.1:1/db?password=SeCrEt@x",
+        "postgresql://u:SeCrEt@127.0.0.1:1/db?application_name=SeCrEt@work",
+    ],
+)
+def test_a_password_in_the_query_of_an_address_is_never_shown_as_the_host(
+    url: str,
+) -> None:
+    with pytest.raises(DatabaseUnreachable) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    assert "127.0.0.1" in str(raised.value)
+    assert "SeCrEt" not in everything_an_error_would_print(raised.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:s3@cr3t@127.0.0.1:1/db",
+        *UNPARSEABLE_URLS,
+        "postgresql://u:s3cr3t@[::1/db",
+        "sqlite://u:s3cr3t@x/db",
+    ],
+)
+def test_nothing_an_error_would_print_holds_the_password(url: str) -> None:
+    with pytest.raises(ApplicationError) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    shown = everything_an_error_would_print(raised.value)
+    assert "s3cr3t" not in shown
+    assert "cr3t" not in shown
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://u:s3cr3t@db..example.com:5432/db",
+        "postgresql://u:s3cr3t@.example.com:5432/db",
+        "postgresql://u:s3cr3t@" + "a" * 70 + ":5432/db",
+    ],
+)
+def test_a_host_name_that_cannot_be_looked_up_is_an_application_error(
+    url: str,
+) -> None:
+    with pytest.raises(ApplicationError) as raised:
+        PostgresInvoiceStore(database_url=url, vector_size=SIZE)
+
+    assert "s3cr3t" not in everything_an_error_would_print(raised.value)
+
+
+def test_text_the_database_cannot_take_is_a_store_failure(
+    database_url: str, invoices: list[Invoice], vectors: list[Vector]
+) -> None:
+    store = PostgresInvoiceStore(database_url=database_url, vector_size=SIZE)
+    store.replace_all(invoices, vectors, [])
+    lone_surrogate = "\ud800"
+
+    with pytest.raises(errors.StoreFailure):
+        store.get_invoice(lone_surrogate)
+    with pytest.raises(errors.StoreFailure):
+        store.nearest(vector_at(0.0, SIZE), 3, account_name=lone_surrogate)
