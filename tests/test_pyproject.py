@@ -116,6 +116,38 @@ COMPOSITION_ROOT = [
 ]
 
 
+ADAPTERS = [
+    "cloudnova.adapter.cli",
+    "cloudnova.adapter.csv_source",
+    "cloudnova.adapter.embedder",
+    "cloudnova.adapter.postgres",
+]
+LIBRARY_HOMES = {
+    "fastembed": "cloudnova.adapter.embedder",
+    "psycopg": "cloudnova.adapter.postgres",
+    "pgvector": "cloudnova.adapter.postgres",
+}
+
+
+def test_all_four_adapters_are_independent_of_each_other(
+    contracts: list[dict[str, object]],
+) -> None:
+    independent = [item for item in contracts if item.get("type") == "independence"]
+    assert sorted(strings(independent[0]["modules"])) == ADAPTERS
+
+
+@pytest.mark.parametrize("library", sorted(LIBRARY_HOMES))
+def test_each_library_is_forbidden_everywhere_but_its_own_adapter(
+    contracts: list[dict[str, object]], library: str
+) -> None:
+    pairs = forbidden_pairs(contracts)
+    others = [a for a in ADAPTERS if a != LIBRARY_HOMES[library]]
+
+    for source in ["cloudnova.domain", "cloudnova.application", *others]:
+        assert (source, library) in pairs, f"{source} may import {library}"
+    assert (LIBRARY_HOMES[library], library) not in pairs
+
+
 def test_the_composition_root_is_named_only_in_the_layers_may_not_import_it_contract(
     contracts: list[dict[str, object]],
 ) -> None:

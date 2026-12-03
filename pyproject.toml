@@ -3,7 +3,11 @@ name = "cloudnova"
 version = "0.1.0"
 description = "Answers plain-English questions about CloudNova's invoice ledger, citing the invoices used."
 requires-python = ">=3.14,<3.15"
-dependencies = []
+dependencies = [
+    "fastembed>=0.9.1",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
+]
 
 [dependency-groups]
 dev = [
@@ -68,6 +72,9 @@ name = "Adapters do not import each other"
 type = "independence"
 modules = [
     "cloudnova.adapter.cli",
+    "cloudnova.adapter.csv_source",
+    "cloudnova.adapter.embedder",
+    "cloudnova.adapter.postgres",
 ]
 
 [[tool.importlinter.contracts]]
@@ -78,8 +85,11 @@ source_modules = [
     "cloudnova.application",
 ]
 forbidden_modules = [
+    "fastembed",
     "importlinter",
     "mypy",
+    "pgvector",
+    "psycopg",
     "pytest",
     "ruff",
 ]
@@ -96,4 +106,29 @@ forbidden_modules = [
     "cloudnova.__main__",
     "cloudnova.settings",
     "cloudnova.wiring",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the embedder adapter imports fastembed"
+type = "forbidden"
+source_modules = [
+    "cloudnova.adapter.cli",
+    "cloudnova.adapter.csv_source",
+    "cloudnova.adapter.postgres",
+]
+forbidden_modules = [
+    "fastembed",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the Postgres adapter imports the database driver and pgvector"
+type = "forbidden"
+source_modules = [
+    "cloudnova.adapter.cli",
+    "cloudnova.adapter.csv_source",
+    "cloudnova.adapter.embedder",
+]
+forbidden_modules = [
+    "pgvector",
+    "psycopg",
 ]
