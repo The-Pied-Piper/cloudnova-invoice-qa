@@ -5,9 +5,12 @@ Reads issues and open pull requests with the `gh` CLI, works out each ticket's
 status, and writes one self-contained HTML page. Prints a JSON summary.
 
 Status rules:
-  done   the issue is closed
-  merge  the issue is open and an open, non-draft pull request is linked to it
-  todo   anything else
+  done      the issue is closed
+  merge     the issue is open and an open, non-draft pull request is linked to it
+  progress  the issue is open, has no such pull request, and either a branch
+            named "<issue number>-..." exists on GitHub or a draft pull request
+            is linked to it
+  todo      anything else
 
 A pull request is linked to an issue when GitHub lists the issue among the ones
 the pull request closes, or when its title or body says "Closes #n", "Refs #n"
@@ -25,7 +28,13 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-LABELS = {"todo": "To do", "merge": "Waiting to merge", "done": "Done"}
+LABELS = {
+    "todo": "To do",
+    "progress": "In progress",
+    "merge": "Waiting to merge",
+    "done": "Done",
+}
+BRANCH_FOR_ISSUE = re.compile(r"^(\d+)-")
 LINK_WORDS = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|part of)\s*:?\s+#(\d+)",
     re.IGNORECASE,
@@ -54,12 +63,21 @@ def collect() -> tuple[dict, list[dict]]:
     pulls = gh("pr", "list", "--state", "open", "--limit", "200",
                "--json", "number,title,body,isDraft,url,closingIssuesReferences")
 
+    # One page of 100 branches is enough here: merged branches are deleted.
+    branches = gh("api", f"repos/{repo['nameWithOwner']}/branches?per_page=100")
+
     open_pull_for: dict[int, int] = {}
+    started: set[int] = set()
     for pull in pulls:
         if pull["isDraft"]:
+            started.update(linked_issues(pull))
             continue
         for number in linked_issues(pull):
             open_pull_for.setdefault(number, pull["number"])
+    for branch in branches:
+        match = BRANCH_FOR_ISSUE.match(branch["name"])
+        if match:
+            started.add(int(match.group(1)))
 
     tickets = []
     for issue in sorted(issues, key=lambda item: item["number"]):
@@ -67,6 +85,8 @@ def collect() -> tuple[dict, list[dict]]:
             status = "done"
         elif issue["number"] in open_pull_for:
             status = "merge"
+        elif issue["number"] in started:
+            status = "progress"
         else:
             status = "todo"
         tickets.append({
@@ -83,7 +103,8 @@ def render(repo: dict, tickets: list[dict], title: str) -> str:
     counts = {key: sum(t["status"] == key for t in tickets) for key in LABELS}
     if tickets:
         summary = (f"{counts['done']} of {len(tickets)} done · "
-                   f"{counts['merge']} waiting to merge · {counts['todo']} to do")
+                   f"{counts['merge']} waiting to merge · "
+                   f"{counts['progress']} in progress · {counts['todo']} to do")
         boxes = []
         for ticket in tickets:
             label = LABELS[ticket["status"]]
@@ -123,6 +144,7 @@ def main() -> None:
         "repo": repo["nameWithOwner"],
         "tickets": len(tickets),
         "todo": sum(t["status"] == "todo" for t in tickets),
+        "progress": sum(t["status"] == "progress" for t in tickets),
         "merge": sum(t["status"] == "merge" for t in tickets),
         "done": sum(t["status"] == "done" for t in tickets),
     }))

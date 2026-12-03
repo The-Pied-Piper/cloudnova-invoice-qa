@@ -16,6 +16,7 @@
   --muted: #5b636d;
   --line: #d5d9de;
   --todo-bg: #dfe2e6;   --todo-ink: #262b31;
+  --progress-bg: #f2c230; --progress-ink: #2a2100;
   --merge-bg: #0e7f80;  --merge-ink: #ffffff;
   --done-bg: #2c7a45;   --done-ink: #ffffff;
   --focus: #1d2126;
@@ -30,6 +31,7 @@
     --muted: #a3abb5;
     --line: #333941;
     --todo-bg: #363c44;   --todo-ink: #e6e9ec;
+    --progress-bg: #e9bd2b; --progress-ink: #221b00;
     --merge-bg: #2bb3b1;  --merge-ink: #04201f;
     --done-bg: #53bd77;   --done-ink: #06210f;
     --focus: #eceef0;
@@ -42,6 +44,7 @@
   --muted: #a3abb5;
   --line: #333941;
   --todo-bg: #363c44;   --todo-ink: #e6e9ec;
+  --progress-bg: #e9bd2b; --progress-ink: #221b00;
   --merge-bg: #2bb3b1;  --merge-ink: #04201f;
   --done-bg: #53bd77;   --done-ink: #06210f;
   --focus: #eceef0;
@@ -86,6 +89,7 @@ h1 {
   transition: transform 120ms ease, filter 120ms ease;
 }
 .ticket.todo { background: var(--todo-bg); color: var(--todo-ink); }
+.ticket.progress { background: var(--progress-bg); color: var(--progress-ink); }
 .ticket.merge { background: var(--merge-bg); color: var(--merge-ink); }
 .ticket.done { background: var(--done-bg); color: var(--done-ink); }
 .ticket:hover { filter: brightness(1.06); }
@@ -109,6 +113,7 @@ h1 {
 .legend li { display: flex; align-items: center; gap: 8px; }
 .swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; }
 .swatch.todo { background: var(--todo-bg); }
+.swatch.progress { background: var(--progress-bg); }
 .swatch.merge { background: var(--merge-bg); }
 .swatch.done { background: var(--done-bg); }
 .stamp { margin: 0; color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
@@ -132,7 +137,8 @@ h1 {
   {{BOARD}}
 
   <ul class="legend" aria-label="Status colours">
-    <li><span class="swatch todo"></span>To do: open, no pull request</li>
+    <li><span class="swatch todo"></span>To do: open, no branch, no pull request</li>
+    <li><span class="swatch progress"></span>In progress: branch pushed or draft pull request</li>
     <li><span class="swatch merge"></span>Waiting to merge: open pull request</li>
     <li><span class="swatch done"></span>Done: ticket closed</li>
   </ul>
