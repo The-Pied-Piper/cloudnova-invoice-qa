@@ -7,6 +7,7 @@ from pathlib import Path
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5"
 DEFAULT_DATABASE_URL = "postgresql://cloudnova:cloudnova@db:5432/cloudnova"
 DEFAULT_INVOICE_CSV_PATH = "data/cloudnova_invoices.csv"
+DEFAULT_EVAL_CASES_PATH = "evals/cases.toml"
 DEFAULT_SEARCH_TOP_K = 200
 DEFAULT_MAX_TOOL_ROUNDS = 8
 
@@ -23,6 +24,7 @@ class Settings:
     claude_model: str
     database_url: str = field(repr=False)
     invoice_csv_path: Path
+    eval_cases_path: Path
     search_top_k: int
     max_tool_rounds: int
 
@@ -36,6 +38,7 @@ def settings_from_mapping(env: Mapping[str, str]) -> Settings:
         invoice_csv_path=Path(
             _text(env, "INVOICE_CSV_PATH") or DEFAULT_INVOICE_CSV_PATH
         ),
+        eval_cases_path=Path(_text(env, "EVAL_CASES_PATH") or DEFAULT_EVAL_CASES_PATH),
         search_top_k=_count(env, "SEARCH_TOP_K", DEFAULT_SEARCH_TOP_K),
         max_tool_rounds=_count(env, "MAX_TOOL_ROUNDS", DEFAULT_MAX_TOOL_ROUNDS),
     )

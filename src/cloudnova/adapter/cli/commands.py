@@ -8,6 +8,7 @@ from cloudnova.adapter.cli import (
     AskArguments,
     ask_arguments,
     build_parser,
+    eval_mode,
     format_progress,
     format_summary,
 )
@@ -18,6 +19,7 @@ from cloudnova.application.errors import (
     DatabaseUnreachable,
     InvalidConnectionString,
 )
+from cloudnova.application.evaluation import CaseResult, Mode, exit_code, format_report
 from cloudnova.application.ingest import IngestSummary
 
 type ProgressReporter = Callable[[int, int], None]
@@ -34,6 +36,7 @@ class Commands:
 
     ingest: Callable[[ProgressReporter], IngestSummary]
     ask: Callable[[], AskUseCase]
+    evaluate: Callable[[Mode], list[CaseResult]]
 
 
 def run_command_line(
@@ -49,6 +52,9 @@ def run_command_line(
     namespace = parser.parse_args(argv)
     if namespace.command == "ingest":
         return _ingest(commands, setting_names)
+    mode = eval_mode(namespace)
+    if mode is not None:
+        return _evaluate(commands, mode, setting_names)
     ask = ask_arguments(namespace)
     if ask is not None:
         return _ask(commands, ask, setting_names)
@@ -82,6 +88,15 @@ def _ask(
         return _report(error, setting_names)
     print_answer(answer, arguments.all_citations, sys.stdout)
     return 0
+
+
+def _evaluate(commands: Commands, mode: Mode, setting_names: SettingNames) -> int:
+    try:
+        results = commands.evaluate(mode)
+    except ApplicationError as error:
+        return _report(error, setting_names)
+    print(format_report(results))
+    return exit_code(results)
 
 
 def _report(error: ApplicationError, setting_names: SettingNames) -> int:

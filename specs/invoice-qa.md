@@ -212,6 +212,7 @@ tests/  evals/  scripts/  docs/
 | `CLAUDE_MODEL` | Model the Claude adapter calls. | `claude-sonnet-5-5` | no |
 | `DATABASE_URL` | Postgres connection string. | the compose `db` service | yes |
 | `INVOICE_CSV_PATH` | Path to the export. | `data/cloudnova_invoices.csv` | no |
+| `EVAL_CASES_PATH` | Path to the eval cases file, read by `eval`. | `evals/cases.toml` | no |
 | `SEARCH_TOP_K` | The most invoices one search may return. The model asks for the number it wants, up to this cap. | 200 | no |
 | `MAX_TOOL_ROUNDS` | Round limit for the tool loop. | 8 | no |
 

@@ -16,6 +16,7 @@ ALL_SET = {
     "CLAUDE_MODEL": "claude-other-model",
     "DATABASE_URL": CUSTOM_URL,
     "INVOICE_CSV_PATH": "elsewhere/export.csv",
+    "EVAL_CASES_PATH": "elsewhere/cases.toml",
     "SEARCH_TOP_K": "50",
     "MAX_TOOL_ROUNDS": "3",
 }
@@ -28,6 +29,7 @@ def test_defaults_when_nothing_is_set() -> None:
     assert settings.claude_model == "claude-sonnet-5-5"
     assert settings.database_url == "postgresql://cloudnova:cloudnova@db:5432/cloudnova"
     assert settings.invoice_csv_path == Path("data/cloudnova_invoices.csv")
+    assert settings.eval_cases_path == Path("evals/cases.toml")
     assert settings.search_top_k == 200
     assert settings.max_tool_rounds == 8
 
@@ -39,6 +41,7 @@ def test_each_value_is_used_when_given() -> None:
     assert settings.claude_model == "claude-other-model"
     assert settings.database_url == CUSTOM_URL
     assert settings.invoice_csv_path == Path("elsewhere/export.csv")
+    assert settings.eval_cases_path == Path("elsewhere/cases.toml")
     assert settings.search_top_k == 50
     assert settings.max_tool_rounds == 3
 

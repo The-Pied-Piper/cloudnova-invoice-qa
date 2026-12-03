@@ -4,10 +4,12 @@ import argparse
 from collections import Counter
 from dataclasses import dataclass
 
+from cloudnova.application.evaluation import Mode
 from cloudnova.application.ingest import IngestSummary
 
 SHOWN_REJECTIONS = 10
 ASK_COMMAND = "ask"
+EVAL_COMMAND = "eval"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +36,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="list every invoice ID each tool used, not only the first 10",
     )
+    evaluate = commands.add_parser(
+        EVAL_COMMAND, help="run the eval cases and report each result"
+    )
+    evaluate.add_argument(
+        "--mode",
+        choices=[mode.value for mode in Mode],
+        default=Mode.TOOLS.value,
+        help="tools: call the calculation tools directly, no key needed (default); "
+        "full: ask each question through the model, which needs a key and costs money",
+    )
     return parser
 
 
@@ -46,6 +58,13 @@ def ask_arguments(namespace: argparse.Namespace) -> AskArguments | None:
         question=question,
         all_citations=bool(getattr(namespace, "all_citations", False)),
     )
+
+
+def eval_mode(namespace: argparse.Namespace) -> Mode | None:
+    """The mode of a parsed `eval` command line, or None for another command."""
+    if namespace.command != EVAL_COMMAND:
+        return None
+    return Mode(namespace.mode)
 
 
 def format_progress(done: int, total: int) -> str:
