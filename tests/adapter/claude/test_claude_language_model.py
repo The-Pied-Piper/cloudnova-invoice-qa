@@ -707,6 +707,57 @@ def test_a_200_reply_labelled_json_that_is_not_json_after_a_tool_step_is_too() -
         model.send_tool_results([result("12 invoices")])
 
 
+@pytest.mark.parametrize("stop_details", ["x", [1], 5])
+def test_a_refusal_whose_details_are_not_an_object_is_an_application_error(
+    stop_details: JsonValue,
+) -> None:
+    # Assembled: the documented refusal with `stop_details` replaced.
+    api = StubbedApi(ok({**DOCUMENTED_REFUSAL, "stop_details": stop_details}))
+
+    with pytest.raises(ApplicationError) as raised:
+        claude(api).start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    assert str(raised.value).strip()
+    assert KEY not in str(raised.value)
+
+
+def test_a_refusal_whose_details_are_not_an_object_after_a_tool_step_is_too() -> None:
+    api = StubbedApi(
+        tool_request(SEARCH_BLOCK), ok({**DOCUMENTED_REFUSAL, "stop_details": "x"})
+    )
+    model = claude(api)
+    model.start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    with pytest.raises(ApplicationError):
+        model.send_tool_results([result("12 invoices")])
+
+
+def test_a_200_reply_nested_too_deeply_to_decode_is_an_application_error() -> None:
+    # Assembled: a body labelled JSON that the decoder cannot descend into.
+    api = StubbedApi(
+        httpx2.Response(200, text="[" * 100_000, headers=JSON_CONTENT_TYPE)
+    )
+
+    with pytest.raises(ApplicationError) as raised:
+        claude(api).start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    assert str(raised.value).strip()
+
+
+@pytest.mark.parametrize("not_a_block", [None, 5, "text"])
+def test_a_tool_request_holding_an_item_that_is_not_a_block_is_an_application_error(
+    not_a_block: JsonValue,
+) -> None:
+    # Assembled: a reply that must not be kept, because it would be sent back.
+    api = StubbedApi(tool_request(not_a_block, SEARCH_BLOCK))
+
+    with pytest.raises(ApplicationError) as raised:
+        claude(api).start(INSTRUCTIONS, QUESTION, TOOLS)
+
+    assert str(raised.value).strip()
+    assert len(api.requests) == 1
+
+
 @pytest.mark.parametrize("bad_input", ["a string", [1, 2], 5, None])
 def test_a_tool_request_whose_input_is_not_an_object_is_an_application_error(
     bad_input: JsonValue,
