@@ -178,7 +178,7 @@ def test_a_password_with_an_at_sign_never_reaches_the_user_of_ask(
 
     err = capsys.readouterr().err
     assert code == 1
-    assert "127.0.0.1" in err
+    assert "DATABASE_URL" in err
     assert "cr3t" not in err
     assert "s3" not in err
 
