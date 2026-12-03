@@ -15,7 +15,7 @@ from cloudnova.application.ingest import ingest
 from cloudnova.application.ports import Vector
 from cloudnova.domain.invoice import COLUMNS, Invoice
 from cloudnova.settings import settings_from_mapping
-from cloudnova.wiring import run
+from cloudnova.wiring import Adapters, run
 
 SIZE = FakeEmbedder().vector_size()
 SECRET = "s3cr3tpw-9876"
@@ -75,7 +75,11 @@ def store_at(database_url: str) -> PostgresInvoiceStore:
 
 def run_ingest(env: dict[str, str]) -> int:
     assert "ANTHROPIC_API_KEY" not in env
-    return run(settings_from_mapping(env), ["ingest"], embedder=FakeEmbedder())
+    return run(
+        settings_from_mapping(env),
+        ["ingest"],
+        adapters=Adapters(embedder=FakeEmbedder()),
+    )
 
 
 def test_the_whole_export_is_ingested_and_the_summary_is_the_worked_example(
@@ -254,7 +258,7 @@ def test_an_unreachable_database_is_found_before_anything_is_embedded(
         }
     )
 
-    code = run(settings, ["ingest"], embedder=embedder)
+    code = run(settings, ["ingest"], adapters=Adapters(embedder=embedder))
 
     assert code == 1
     assert embedder.calls == 0
@@ -309,7 +313,7 @@ def test_a_write_that_fails_prints_a_plain_message_and_leaves_the_store_alone(
     code = run(
         settings_from_mapping(settings_for(database_url, path)),
         ["ingest"],
-        embedder=WrongLengthEmbedder(),
+        adapters=Adapters(embedder=WrongLengthEmbedder()),
     )
 
     captured = capsys.readouterr()
@@ -336,7 +340,7 @@ def test_a_nul_character_stops_ingest_before_anything_is_embedded_or_stored(
     code = run(
         settings_from_mapping(settings_for(database_url, path)),
         ["ingest"],
-        embedder=embedder,
+        adapters=Adapters(embedder=embedder),
     )
 
     err = capsys.readouterr().err

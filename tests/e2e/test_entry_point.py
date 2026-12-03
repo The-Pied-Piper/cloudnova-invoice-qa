@@ -62,17 +62,18 @@ def test_an_invalid_setting_stops_start_up_with_exit_two(tmp_path: Path) -> None
         assert SECRET_PASSWORD not in shown
 
 
-def test_starting_the_program_does_not_load_the_embedding_library(
+def test_starting_the_program_does_not_load_the_embedding_library_or_the_sdk(
     tmp_path: Path,
 ) -> None:
-    # The library is slow to load and prints hardware warnings on some machines,
-    # so only a command that embeds may load it.
+    # The embedding library is slow to load and prints hardware warnings on some
+    # machines, and the SDK is only needed by `ask`: only a command that needs one
+    # may load it.
     result = subprocess.run(
         [
             sys.executable,
             "-c",
             "import sys, cloudnova.wiring; "
-            "heavy = ('fastembed', 'onnxruntime'); "
+            "heavy = ('fastembed', 'onnxruntime', 'anthropic'); "
             "print(sorted(m for m in heavy if m in sys.modules))",
         ],
         env=EMPTY_ENVIRONMENT,

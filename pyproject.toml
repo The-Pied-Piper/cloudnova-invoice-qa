@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "Answers plain-English questions about CloudNova's invoice ledger, citing the invoices used."
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "anthropic>=2.17.0",
     "fastembed>=0.9.1",
+    "httpx2>=2.0",
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
 ]
@@ -71,6 +73,7 @@ layers = [
 name = "Adapters do not import each other"
 type = "independence"
 modules = [
+    "cloudnova.adapter.claude",
     "cloudnova.adapter.cli",
     "cloudnova.adapter.csv_source",
     "cloudnova.adapter.embedder",
@@ -85,7 +88,9 @@ source_modules = [
     "cloudnova.application",
 ]
 forbidden_modules = [
+    "anthropic",
     "fastembed",
+    "httpx2",
     "importlinter",
     "mypy",
     "pgvector",
@@ -112,6 +117,7 @@ forbidden_modules = [
 name = "Only the embedder adapter imports fastembed"
 type = "forbidden"
 source_modules = [
+    "cloudnova.adapter.claude",
     "cloudnova.adapter.cli",
     "cloudnova.adapter.csv_source",
     "cloudnova.adapter.postgres",
@@ -124,6 +130,7 @@ forbidden_modules = [
 name = "Only the Postgres adapter imports the database driver and pgvector"
 type = "forbidden"
 source_modules = [
+    "cloudnova.adapter.claude",
     "cloudnova.adapter.cli",
     "cloudnova.adapter.csv_source",
     "cloudnova.adapter.embedder",
@@ -132,3 +139,21 @@ forbidden_modules = [
     "pgvector",
     "psycopg",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Only the Claude adapter imports the Anthropic SDK"
+type = "forbidden"
+source_modules = [
+    "cloudnova.adapter.cli",
+    "cloudnova.adapter.csv_source",
+    "cloudnova.adapter.embedder",
+    "cloudnova.adapter.postgres",
+    "cloudnova.__main__",
+    "cloudnova.settings",
+    "cloudnova.wiring",
+]
+forbidden_modules = [
+    "anthropic",
+    "httpx2",
+]
+allow_indirect_imports = true
