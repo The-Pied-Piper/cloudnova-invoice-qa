@@ -9,6 +9,7 @@ from cloudnova.application.evaluation import (
     CsatState,
     EvalCase,
     ExpectedValue,
+    Mode,
     ValueKind,
     parse_cases,
 )
@@ -55,8 +56,27 @@ def test_case_seven_asks_the_specs_two_step_question_word_for_word(
     )
 
 
-def test_no_case_is_labelled_pass_or_fail_in_advance(cases: list[EvalCase]) -> None:
-    assert all(case.expected_failures == {} for case in cases)
+def test_only_case_seven_is_expected_to_fail_and_only_in_full_mode(
+    cases: list[EvalCase],
+) -> None:
+    assert [c.number for c in cases if c.expected_failures] == [7]
+    assert list(by_number(cases, 7).expected_failures) == [Mode.FULL]
+    assert all(Mode.TOOLS not in case.expected_failures for case in cases)
+
+
+def test_case_seven_s_reason_names_both_sets_of_account_counts(
+    cases: list[EvalCase],
+) -> None:
+    # From the ticket's table, "Reason found" for case 7: the model divided by the
+    # accounts whose current region it is (49, 48, 47, 56); the expected value
+    # divides by the accounts invoiced in the region (200, 200, 199, 199), as the
+    # spec's Evaluation table derives it.
+    reason = by_number(cases, 7).expected_failures[Mode.FULL]
+
+    assert "49, 48, 47, 56" in reason
+    assert "200, 200, 199, 199" in reason
+    assert "current region" in reason
+    assert "invoiced" in reason
 
 
 def test_every_case_has_fixed_requests_with_expected_values(
