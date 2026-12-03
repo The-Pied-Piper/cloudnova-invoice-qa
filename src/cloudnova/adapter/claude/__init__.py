@@ -26,6 +26,11 @@ from cloudnova.application.tool import JsonValue, Tool, ToolCall, ToolResult
 MAX_OUTPUT_TOKENS = 16_000
 OUTPUT_CONFIG: OutputConfigParam = {"effort": "medium"}
 
+_NOT_A_MESSAGE = (
+    "The model provider's reply was not a message; a proxy or "
+    "gateway may be answering instead of the provider."
+)
+
 
 class ClaudeLanguageModel(LanguageModel):
     """Talks to Claude with the caller's key.
@@ -140,11 +145,11 @@ class ClaudeLanguageModel(LanguageModel):
             raise ModelUnavailable(
                 f"The model provider refused the request (HTTP {error.status_code})."
             ) from error
-        if not isinstance(reply, Message):
-            raise ApplicationError(
-                "The model provider's reply was not a message; a proxy or "
-                "gateway may be answering instead of the provider."
-            )
+        except ValueError as error:
+            # A reply labelled JSON whose body is not JSON.
+            raise ApplicationError(_NOT_A_MESSAGE) from error
+        if not isinstance(reply, Message) or not _is_readable(reply):
+            raise ApplicationError(_NOT_A_MESSAGE)
         return reply
 
     def _tool_calls(self, response: Message) -> ToolCalls:
@@ -178,6 +183,29 @@ def _result_block(tool_use_id: str, result: ToolResult) -> ToolResultBlockParam:
         "content": result.text,
         "is_error": result.is_error,
     }
+
+
+def _is_readable(reply: Message) -> bool:
+    """Whether the reply's parts are what the adapter reads.
+
+    The SDK builds a message from any JSON object without checking it, so the
+    declared types say nothing about a reply that did not come from the provider.
+    """
+    content: object = reply.content
+    if not isinstance(content, list):
+        return False
+    return all(_is_readable_block(block) for block in content)
+
+
+def _is_readable_block(block: object) -> bool:
+    if isinstance(block, TextBlock):
+        text: object = block.text
+        return isinstance(text, str)
+    if isinstance(block, ToolUseBlock):
+        tool_use_id: object = block.id
+        name: object = block.name
+        return isinstance(tool_use_id, str) and isinstance(name, str)
+    return True
 
 
 def _text_of(content: Sequence[ContentBlock]) -> str:
