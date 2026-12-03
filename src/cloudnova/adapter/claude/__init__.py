@@ -83,6 +83,19 @@ class ClaudeLanguageModel(LanguageModel):
 
     def _next_step(self) -> ModelStep:
         response = self._create()
+        try:
+            return self._step_of(response)
+        except ApplicationError:
+            raise
+        except Exception as error:
+            # The SDK builds a reply from any JSON object without checking it, so
+            # a part can be anything: whatever fails while the reply is read
+            # means the reply was not a message.
+            raise ApplicationError(_NOT_A_MESSAGE) from error
+
+    def _step_of(self, response: Message) -> ModelStep:
+        if not _is_readable(response):
+            raise ApplicationError(_NOT_A_MESSAGE)
         match response.stop_reason:
             case "end_turn":
                 return FinalAnswer(text=_text_of(response.content))
@@ -145,10 +158,10 @@ class ClaudeLanguageModel(LanguageModel):
             raise ModelUnavailable(
                 f"The model provider refused the request (HTTP {error.status_code})."
             ) from error
-        except ValueError as error:
-            # A reply labelled JSON whose body is not JSON.
+        except (ValueError, RecursionError) as error:
+            # A reply labelled JSON whose body cannot be decoded.
             raise ApplicationError(_NOT_A_MESSAGE) from error
-        if not isinstance(reply, Message) or not _is_readable(reply):
+        if not isinstance(reply, Message):
             raise ApplicationError(_NOT_A_MESSAGE)
         return reply
 
@@ -186,7 +199,7 @@ def _result_block(tool_use_id: str, result: ToolResult) -> ToolResultBlockParam:
 
 
 def _is_readable(reply: Message) -> bool:
-    """Whether the reply's parts are what the adapter reads.
+    """Whether the reply's content can be read, kept and sent back.
 
     The SDK builds a message from any JSON object without checking it, so the
     declared types say nothing about a reply that did not come from the provider.
@@ -198,6 +211,8 @@ def _is_readable(reply: Message) -> bool:
 
 
 def _is_readable_block(block: object) -> bool:
+    if not isinstance(block, anthropic.BaseModel):
+        return False
     if isinstance(block, TextBlock):
         text: object = block.text
         return isinstance(text, str)
