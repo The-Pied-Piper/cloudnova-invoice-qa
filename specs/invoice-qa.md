@@ -298,14 +298,14 @@ One row per ticket. Each ticket is one PR, small enough for one coordinator run.
 
 | # | Slice | Ports / adapters touched | Depends on | Ticket |
 |---|---|---|---|---|
-| 1 | Project skeleton: `uv` project, package layout, import-linter contracts, all four checks passing, CI workflow whose job reports as `check (py3.14)`, Dockerfile, compose with the database, `.env.example`, settings and composition root | Composition root | none | to be filed |
-| 2 | Cleaning: invoice types, the data contract, duplicates, reference data, USD amount, recognised amount, MRR | none (domain) | 1 | to be filed |
-| 3 | Ingest: source, embedder and store ports; ingest use case; CSV, `fastembed` and Postgres adapters; `ingest` command | Invoice source, Embedder, Invoice store, CLI | 2 | to be filed |
-| 4 | Ask: tool interface, tool loop, tool injection, search tool, model port; Claude adapter; `ask` command with citations | Language model, CLI | 3 | to be filed |
-| 5 | Calculation tools: the account-state derivation; `sum`, `count` and `average` over invoices and accounts, added to the injected tool list | none (domain and application) | 4 | to be filed |
-| 6 | Evals: harness with both modes, the cases and their expected values, `eval` command, tools mode run in CI, full-mode run with results recorded | CLI | 5 | to be filed |
-| 7 | Model validation: run the eval in full mode with each candidate model, record pass or fail per case and the time taken per model; the owner confirms or changes the default | none (settings only) | 6 | to be filed |
-| 8 | README with the eval and model validation results, architecture diagram, export of every ticket (title, body and comments) to `specs/tickets/`, link to the specs, commit of the trimmed coordinator session log | none | 7 | to be filed |
+| 1 | Project skeleton: `uv` project, package layout, import-linter contracts, all four checks passing, CI workflow whose job reports as `check (py3.14)`, Dockerfile, compose with the database, `.env.example`, settings and composition root | Composition root | none | #1 |
+| 2 | Cleaning: invoice types, the data contract, duplicates, reference data, USD amount, recognised amount, MRR | none (domain) | 1 | #2 |
+| 3 | Ingest: source, embedder and store ports; ingest use case; CSV, `fastembed` and Postgres adapters; `ingest` command | Invoice source, Embedder, Invoice store, CLI | 2 | #3 |
+| 4 | Ask: tool interface, tool loop, tool injection, search tool, model port; Claude adapter; `ask` command with citations | Language model, CLI | 3 | #4 |
+| 5 | Calculation tools: the account-state derivation; `sum`, `count` and `average` over invoices and accounts, added to the injected tool list | none (domain and application) | 4 | #5 |
+| 6 | Evals: harness with both modes, the cases and their expected values, `eval` command, tools mode run in CI, full-mode run with results recorded | CLI | 5 | #6 |
+| 7 | Model validation: run the eval in full mode with each candidate model, record pass or fail per case and the time taken per model; the owner confirms or changes the default | none (settings only) | 6 | #7 |
+| 8 | README with the eval and model validation results, architecture diagram, export of every ticket (title, body and comments) to `specs/tickets/`, link to the specs, commit of the trimmed coordinator session log | none | 7 | #8 |
 
 The tickets run in order.
 
