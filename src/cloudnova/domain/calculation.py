@@ -235,13 +235,16 @@ def _check_value[R](
 
 
 def _check_field[R](dataset: Dataset[R], request: Request) -> None:
-    if request.operation is Operation.COUNT:
+    if request.operation is Operation.COUNT or request.field in dataset.fields:
         return
-    if request.field is None or request.field not in dataset.fields:
+    valid = f"Valid fields: {_names(list(dataset.fields))}."
+    if request.field is None:
         raise InvalidRequestError(
-            f"{request.operation} over {dataset.name} needs a field. "
-            f"Valid fields: {_names(list(dataset.fields))}."
+            f"{request.operation} over {dataset.name} needs a field. {valid}"
         )
+    raise InvalidRequestError(
+        f"{dataset.name} have no field `{request.field}`. {valid}"
+    )
 
 
 def _checked_group_column[R](dataset: Dataset[R], request: Request) -> Column[R] | None:

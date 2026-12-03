@@ -122,7 +122,14 @@ def _schema(operation: Operation) -> dict[str, JsonValue]:
 def _run(
     store: InvoiceStore, operation: Operation, arguments: Mapping[str, JsonValue]
 ) -> ToolResult:
-    request_line = f"{operation} {json.dumps(dict(arguments))}"
+    request_line = _request_line(arguments)
+    if request_line is None:
+        return ToolResult(
+            text="The arguments could not be read.",
+            request_line="(the arguments could not be printed)",
+            invoice_ids=(),
+            is_error=True,
+        )
     try:
         records = arguments.get("records")
         if records == INVOICES.name:
@@ -141,10 +148,18 @@ def _run(
             text=str(error), request_line=request_line, invoice_ids=(), is_error=True
         )
     return ToolResult(
-        text=_text(request_line, records, request, calculation),
+        text=_text(operation, request_line, str(records), request, calculation),
         request_line=request_line,
         invoice_ids=calculation.invoice_ids,
     )
+
+
+def _request_line(arguments: Mapping[str, JsonValue]) -> str | None:
+    """The arguments as one line of JSON, or None when they cannot be printed."""
+    try:
+        return json.dumps(dict(arguments))
+    except ValueError, RecursionError:
+        return None
 
 
 def _execute[R](
@@ -229,12 +244,13 @@ def _type_name(expected: type[str] | type[int] | type[bool]) -> str:
 
 
 def _text(
+    operation: Operation,
     request_line: str,
-    records: JsonValue,
+    records: str,
     request: Request,
     calculation: Calculation,
 ) -> str:
-    lines = [f"Request: {request_line}"]
+    lines = [f"Request: {operation} {request_line}"]
     what = (
         "count"
         if request.operation is Operation.COUNT
@@ -256,14 +272,15 @@ def _text(
         for group in calculation.groups:
             line = f"{group.label}: {_number(request, group.value)}"
             if request.operation is not Operation.COUNT:
-                line += f" ({group.records_used} records)"
+                noun = "record" if group.records_used == 1 else "records"
+                line += f" ({group.records_used:,} {noun})"
             lines.append(line)
         if request.operation is Operation.AVERAGE and calculation.matched_records == 0:
             lines.append("No records matched.")
     if request.operation is Operation.COUNT and request.filters:
         lines.append(
-            "Share of all records that matched: "
-            f"{_share(calculation.matched_records, calculation.total_records)}"
+            f"{_share(calculation.matched_records, calculation.total_records)} "
+            f"of all {records} matched the filters"
         )
     lines.append(f"Records used: {calculation.records_used:,}")
     return "\n".join(lines)
@@ -276,7 +293,7 @@ def _number(request: Request, value: Decimal) -> str:
 
 
 def _share(matched: int, total: int) -> str:
-    percent = Decimal(0)
+    percent = Decimal(0).quantize(TENTH)
     if total:
         percent = (Decimal(matched) * 100 / total).quantize(
             TENTH, rounding=ROUND_HALF_UP

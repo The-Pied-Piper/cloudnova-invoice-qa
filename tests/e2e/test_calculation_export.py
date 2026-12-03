@@ -130,6 +130,7 @@ def test_903_of_5000_invoices_are_pending_or_failed(tools: list[Tool]) -> None:
     )
 
     assert "903 of 5,000 (18.1%)" in result.text
+    assert "903 of 5,000 (18.1%) of all invoices matched the filters" in result.text
     assert len(result.invoice_ids) == 903
 
 
