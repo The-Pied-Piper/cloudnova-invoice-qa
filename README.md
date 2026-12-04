@@ -2,6 +2,8 @@
 
 This repo allows a user to ask plain English questions about the CloudNova invoices from a command line and get an answer. We build reliability into the answers by providing the agent with tools to look up the data and compute a result. We also make sure that the invoices are cited so that work can be checked against the source.
 
+[video walk through](https://www.loom.com/share/c26e4d0cbff94e329ba5705600c480e5) (apologies, loom cuts off the bottom of the screen due to my resolution)
+
 ## An example
 
 To ask a question run:
